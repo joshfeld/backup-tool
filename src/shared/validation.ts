@@ -1,0 +1,63 @@
+import { z } from 'zod';
+
+const absolutePathRegex = /^[a-zA-Z]:\\|^\//;
+
+const safePath = z.string().min(1).max(1024).refine(
+  (val) => absolutePathRegex.test(val),
+  { message: 'Path must be absolute' }
+).refine(
+  (val) => !val.includes('..'),
+  { message: 'Path must not contain parent directory traversal (..)' }
+);
+
+export const CreateLocationSchema = z.object({
+  name: z.string().min(1).max(255).trim(),
+  path: safePath,
+});
+
+export const UpdateLocationSchema = z.object({
+  name: z.string().min(1).max(255).trim().optional(),
+  path: safePath.optional(),
+  isActive: z.boolean().optional(),
+}).refine(
+  (data) => Object.keys(data).length > 0,
+  { message: 'At least one field must be provided' }
+);
+
+const frequencyValueSchema = z.object({
+  hours: z.number().int().min(1).max(8760).optional(),
+  time: z.string().regex(/^\d{2}:\d{2}$/).optional(),
+  day: z.enum(['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday']).optional(),
+  dayOfMonth: z.number().int().min(1).max(31).optional(),
+  expression: z.string().max(100).optional(),
+}).nullable();
+
+export const CreateBackupJobSchema = z.object({
+  name: z.string().min(1).max(255).trim(),
+  sourcePath: safePath,
+  sourceType: z.enum(['folder', 'file']),
+  frequencyType: z.enum(['manual', 'interval', 'daily', 'weekly', 'monthly', 'cron']),
+  frequencyValue: frequencyValueSchema,
+  locationIds: z.array(z.string().uuid()).min(1),
+});
+
+export const UpdateBackupJobSchema = z.object({
+  name: z.string().min(1).max(255).trim().optional(),
+  frequencyType: z.enum(['manual', 'interval', 'daily', 'weekly', 'monthly', 'cron']).optional(),
+  frequencyValue: frequencyValueSchema.optional(),
+  locationIds: z.array(z.string().uuid()).min(1).optional(),
+  isActive: z.boolean().optional(),
+}).refine(
+  (data) => Object.keys(data).length > 0,
+  { message: 'At least one field must be provided' }
+);
+
+export const UuidSchema = z.string().uuid();
+
+export const SourceBrowseSchema = z.enum(['folder', 'file']);
+
+export const AppSettingsSchema = z.object({
+  closeToTray: z.boolean().optional(),
+  startOnBoot: z.boolean().optional(),
+  logRetentionDays: z.number().int().min(1).max(365).optional(),
+});

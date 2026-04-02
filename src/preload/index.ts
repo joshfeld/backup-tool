@@ -1,0 +1,70 @@
+import { contextBridge, ipcRenderer } from 'electron';
+import { IPC } from '../shared/ipc-channels';
+import type {
+  CreateLocationDto,
+  UpdateLocationDto,
+  CreateBackupJobDto,
+  UpdateBackupJobDto,
+  BackupLocation,
+  BackupJob,
+  BackupRun,
+  BackupProgress,
+  AppSettings,
+  SourceType,
+} from '../shared/types';
+
+const electronAPI = {
+  locations: {
+    list: (): Promise<BackupLocation[]> =>
+      ipcRenderer.invoke(IPC.LOCATION_LIST),
+    create: (dto: CreateLocationDto): Promise<BackupLocation> =>
+      ipcRenderer.invoke(IPC.LOCATION_CREATE, dto),
+    update: (id: string, dto: UpdateLocationDto): Promise<BackupLocation> =>
+      ipcRenderer.invoke(IPC.LOCATION_UPDATE, id, dto),
+    delete: (id: string): Promise<void> =>
+      ipcRenderer.invoke(IPC.LOCATION_DELETE, id),
+    browse: (): Promise<string | null> =>
+      ipcRenderer.invoke(IPC.LOCATION_BROWSE),
+  },
+  backups: {
+    list: (): Promise<BackupJob[]> =>
+      ipcRenderer.invoke(IPC.BACKUP_LIST),
+    get: (id: string): Promise<BackupJob | null> =>
+      ipcRenderer.invoke(IPC.BACKUP_GET, id),
+    create: (dto: CreateBackupJobDto): Promise<BackupJob> =>
+      ipcRenderer.invoke(IPC.BACKUP_CREATE, dto),
+    update: (id: string, dto: UpdateBackupJobDto): Promise<BackupJob> =>
+      ipcRenderer.invoke(IPC.BACKUP_UPDATE, id, dto),
+    delete: (id: string): Promise<void> =>
+      ipcRenderer.invoke(IPC.BACKUP_DELETE, id),
+    runNow: (id: string): Promise<void> =>
+      ipcRenderer.invoke(IPC.BACKUP_RUN_NOW, id),
+    cancel: (runId: string): Promise<void> =>
+      ipcRenderer.invoke(IPC.BACKUP_CANCEL, runId),
+  },
+  runs: {
+    history: (jobId: string): Promise<BackupRun[]> =>
+      ipcRenderer.invoke(IPC.RUN_HISTORY, jobId),
+    onProgress: (callback: (data: BackupProgress) => void): (() => void) => {
+      const handler = (_event: Electron.IpcRendererEvent, data: BackupProgress) => callback(data);
+      ipcRenderer.on(IPC.RUN_PROGRESS, handler);
+      return () => {
+        ipcRenderer.removeListener(IPC.RUN_PROGRESS, handler);
+      };
+    },
+  },
+  source: {
+    browse: (type: SourceType): Promise<string | null> =>
+      ipcRenderer.invoke(IPC.SOURCE_BROWSE, type),
+  },
+  settings: {
+    get: (): Promise<AppSettings> =>
+      ipcRenderer.invoke(IPC.SETTINGS_GET),
+    update: (settings: Partial<AppSettings>): Promise<AppSettings> =>
+      ipcRenderer.invoke(IPC.SETTINGS_UPDATE, settings),
+  },
+};
+
+contextBridge.exposeInMainWorld('electronAPI', electronAPI);
+
+export type ElectronAPI = typeof electronAPI;

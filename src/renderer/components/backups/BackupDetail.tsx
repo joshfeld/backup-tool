@@ -1,0 +1,147 @@
+import { useEffect } from 'react';
+import { useBackupStore } from '../../stores/backup.store';
+import { Header } from '../layout/Header';
+import { FREQUENCY_LABELS } from '../../lib/constants';
+import type { BackupJob, BackupLocation } from '../../../shared/types';
+
+interface BackupDetailProps {
+  job: BackupJob;
+  locations: BackupLocation[];
+  onBack: () => void;
+  onEdit: () => void;
+  onDelete: () => void;
+}
+
+export function BackupDetail({ job, locations, onBack, onEdit, onDelete }: BackupDetailProps) {
+  const { runs, fetchRunHistory, runNow } = useBackupStore();
+  const jobRuns = runs[job.id] || [];
+  const targetLocations = locations.filter((l) => job.locationIds.includes(l.id));
+
+  useEffect(() => {
+    fetchRunHistory(job.id);
+  }, [job.id, fetchRunHistory]);
+
+  const handleRunNow = async () => {
+    await runNow(job.id);
+    fetchRunHistory(job.id);
+  };
+
+  return (
+    <div>
+      <button onClick={onBack} className="mb-4 text-sm text-blue-600 hover:text-blue-700">
+        &larr; Back to Backup Jobs
+      </button>
+
+      <Header
+        title={job.name}
+        action={
+          <div className="flex gap-2">
+            <button
+              onClick={handleRunNow}
+              className="px-4 py-2 text-sm bg-green-600 text-white rounded-md hover:bg-green-700"
+            >
+              Run Now
+            </button>
+            <button
+              onClick={onEdit}
+              className="px-4 py-2 text-sm border border-gray-300 rounded-md hover:bg-gray-50"
+            >
+              Edit
+            </button>
+            <button
+              onClick={onDelete}
+              className="px-4 py-2 text-sm border border-red-300 text-red-600 rounded-md hover:bg-red-50"
+            >
+              Delete
+            </button>
+          </div>
+        }
+      />
+
+      {/* Job Info */}
+      <div className="bg-white rounded-lg border border-gray-200 p-5 shadow-sm mb-6">
+        <dl className="grid grid-cols-2 gap-4 text-sm">
+          <div>
+            <dt className="text-gray-500">Source</dt>
+            <dd className="mt-1 font-mono text-gray-900">{job.sourcePath}</dd>
+          </div>
+          <div>
+            <dt className="text-gray-500">Type</dt>
+            <dd className="mt-1 text-gray-900 capitalize">{job.sourceType}</dd>
+          </div>
+          <div>
+            <dt className="text-gray-500">Frequency</dt>
+            <dd className="mt-1 text-gray-900">{FREQUENCY_LABELS[job.frequencyType]}</dd>
+          </div>
+          <div>
+            <dt className="text-gray-500">Status</dt>
+            <dd className="mt-1 text-gray-900">{job.isActive ? 'Active' : 'Paused'}</dd>
+          </div>
+          <div className="col-span-2">
+            <dt className="text-gray-500">Backup Locations</dt>
+            <dd className="mt-1 text-gray-900">
+              {targetLocations.length === 0
+                ? 'None'
+                : targetLocations.map((l) => l.name).join(', ')}
+            </dd>
+          </div>
+        </dl>
+      </div>
+
+      {/* Run History */}
+      <h3 className="text-lg font-medium text-gray-900 mb-3">Run History</h3>
+      {jobRuns.length === 0 ? (
+        <p className="text-sm text-gray-500">No backup runs yet.</p>
+      ) : (
+        <div className="bg-white rounded-lg border border-gray-200 shadow-sm overflow-hidden">
+          <table className="min-w-full divide-y divide-gray-200">
+            <thead className="bg-gray-50">
+              <tr>
+                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Date</th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Location</th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Status</th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Files</th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Size</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-200">
+              {jobRuns.map((run) => {
+                const loc = locations.find((l) => l.id === run.locationId);
+                return (
+                  <tr key={run.id}>
+                    <td className="px-4 py-3 text-sm text-gray-900">
+                      {new Date(run.startedAt).toLocaleString()}
+                    </td>
+                    <td className="px-4 py-3 text-sm text-gray-600">{loc?.name ?? 'Unknown'}</td>
+                    <td className="px-4 py-3">
+                      <span className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-medium ${
+                        run.status === 'completed' ? 'bg-green-100 text-green-700' :
+                        run.status === 'failed' ? 'bg-red-100 text-red-700' :
+                        run.status === 'running' ? 'bg-blue-100 text-blue-700' :
+                        'bg-gray-100 text-gray-600'
+                      }`}>
+                        {run.status}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3 text-sm text-gray-600">{run.filesCopied}</td>
+                    <td className="px-4 py-3 text-sm text-gray-600">
+                      {formatBytes(run.bytesCopied)}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes === 0) return '0 B';
+  const k = 1024;
+  const sizes = ['B', 'KB', 'MB', 'GB', 'TB'];
+  const i = Math.floor(Math.log(bytes) / Math.log(k));
+  return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
+}

@@ -1,0 +1,28 @@
+export const IPC = {
+  // Locations
+  LOCATION_LIST: 'location:list',
+  LOCATION_CREATE: 'location:create',
+  LOCATION_UPDATE: 'location:update',
+  LOCATION_DELETE: 'location:delete',
+  LOCATION_BROWSE: 'location:browse',
+
+  // Backup Jobs
+  BACKUP_LIST: 'backup:list',
+  BACKUP_GET: 'backup:get',
+  BACKUP_CREATE: 'backup:create',
+  BACKUP_UPDATE: 'backup:update',
+  BACKUP_DELETE: 'backup:delete',
+  BACKUP_RUN_NOW: 'backup:run-now',
+  BACKUP_CANCEL: 'backup:cancel',
+
+  // Runs / Progress
+  RUN_HISTORY: 'run:history',
+  RUN_PROGRESS: 'run:progress',
+
+  // Source selection
+  SOURCE_BROWSE: 'source:browse',
+
+  // Settings
+  SETTINGS_GET: 'settings:get',
+  SETTINGS_UPDATE: 'settings:update',
+} as const;

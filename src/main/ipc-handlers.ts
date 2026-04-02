@@ -1,0 +1,210 @@
+import { ipcMain, dialog, BrowserWindow } from 'electron';
+import { IPC } from '../shared/ipc-channels';
+import {
+  CreateLocationSchema,
+  UpdateLocationSchema,
+  CreateBackupJobSchema,
+  UpdateBackupJobSchema,
+  UuidSchema,
+  SourceBrowseSchema,
+  AppSettingsSchema,
+} from '../shared/validation';
+import { LocationRepository } from './database/repositories/location.repo';
+import { BackupJobRepository } from './database/repositories/backup-job.repo';
+import { BackupRunRepository } from './database/repositories/backup-run.repo';
+import { BackupService } from './services/backup.service';
+import { validateAbsolutePath } from './utils/paths';
+import type { AppSettings } from '../shared/types';
+import type Database from 'better-sqlite3';
+import fs from 'fs';
+
+let defaultSettings: AppSettings = {
+  closeToTray: true,
+  startOnBoot: false,
+  logRetentionDays: 30,
+};
+
+let currentSettings: AppSettings = { ...defaultSettings };
+
+export function getSettings(): AppSettings {
+  return currentSettings;
+}
+
+export function registerIpcHandlers(db: Database.Database): void {
+  const locationRepo = new LocationRepository(db);
+  const jobRepo = new BackupJobRepository(db);
+  const runRepo = new BackupRunRepository(db);
+  const backupService = new BackupService(db);
+
+  // --- Locations ---
+
+  ipcMain.handle(IPC.LOCATION_LIST, async () => {
+    return locationRepo.findAll();
+  });
+
+  ipcMain.handle(IPC.LOCATION_CREATE, async (_event, dto: unknown) => {
+    const parsed = CreateLocationSchema.parse(dto);
+
+    if (!validateAbsolutePath(parsed.path)) {
+      throw new Error('Invalid path: must be absolute without parent traversal');
+    }
+
+    if (!fs.existsSync(parsed.path)) {
+      throw new Error(`Path does not exist: ${parsed.path}`);
+    }
+
+    if (locationRepo.existsByPath(parsed.path)) {
+      throw new Error('A location with this path already exists');
+    }
+
+    return locationRepo.create(parsed);
+  });
+
+  ipcMain.handle(IPC.LOCATION_UPDATE, async (_event, id: unknown, dto: unknown) => {
+    const validId = UuidSchema.parse(id);
+    const parsed = UpdateLocationSchema.parse(dto);
+
+    if (parsed.path) {
+      if (!validateAbsolutePath(parsed.path)) {
+        throw new Error('Invalid path: must be absolute without parent traversal');
+      }
+      if (!fs.existsSync(parsed.path)) {
+        throw new Error(`Path does not exist: ${parsed.path}`);
+      }
+    }
+
+    const result = locationRepo.update(validId, parsed);
+    if (!result) throw new Error('Location not found');
+    return result;
+  });
+
+  ipcMain.handle(IPC.LOCATION_DELETE, async (_event, id: unknown) => {
+    const validId = UuidSchema.parse(id);
+    if (!locationRepo.delete(validId)) {
+      throw new Error('Location not found');
+    }
+  });
+
+  ipcMain.handle(IPC.LOCATION_BROWSE, async () => {
+    const win = BrowserWindow.getFocusedWindow();
+    if (!win) return null;
+
+    const result = await dialog.showOpenDialog(win, {
+      properties: ['openDirectory'],
+      title: 'Select Backup Location',
+    });
+
+    return result.canceled ? null : result.filePaths[0] ?? null;
+  });
+
+  // --- Backup Jobs ---
+
+  ipcMain.handle(IPC.BACKUP_LIST, async () => {
+    return jobRepo.findAll();
+  });
+
+  ipcMain.handle(IPC.BACKUP_GET, async (_event, id: unknown) => {
+    const validId = UuidSchema.parse(id);
+    return jobRepo.findById(validId);
+  });
+
+  ipcMain.handle(IPC.BACKUP_CREATE, async (_event, dto: unknown) => {
+    const parsed = CreateBackupJobSchema.parse(dto);
+
+    if (!validateAbsolutePath(parsed.sourcePath)) {
+      throw new Error('Invalid source path: must be absolute without parent traversal');
+    }
+
+    if (!fs.existsSync(parsed.sourcePath)) {
+      throw new Error(`Source path does not exist: ${parsed.sourcePath}`);
+    }
+
+    // Verify all location IDs exist
+    for (const locId of parsed.locationIds) {
+      if (!locationRepo.findById(locId)) {
+        throw new Error(`Location not found: ${locId}`);
+      }
+    }
+
+    return jobRepo.create(parsed);
+  });
+
+  ipcMain.handle(IPC.BACKUP_UPDATE, async (_event, id: unknown, dto: unknown) => {
+    const validId = UuidSchema.parse(id);
+    const parsed = UpdateBackupJobSchema.parse(dto);
+
+    if (parsed.locationIds) {
+      for (const locId of parsed.locationIds) {
+        if (!locationRepo.findById(locId)) {
+          throw new Error(`Location not found: ${locId}`);
+        }
+      }
+    }
+
+    const result = jobRepo.update(validId, parsed);
+    if (!result) throw new Error('Backup job not found');
+    return result;
+  });
+
+  ipcMain.handle(IPC.BACKUP_DELETE, async (_event, id: unknown) => {
+    const validId = UuidSchema.parse(id);
+    if (!jobRepo.delete(validId)) {
+      throw new Error('Backup job not found');
+    }
+  });
+
+  ipcMain.handle(IPC.BACKUP_RUN_NOW, async (_event, id: unknown) => {
+    const validId = UuidSchema.parse(id);
+    const job = jobRepo.findById(validId);
+    if (!job) throw new Error('Backup job not found');
+    // Execute asynchronously - don't await so the IPC returns immediately
+    backupService.executeJob(validId).catch((err) => {
+      console.error(`Backup job ${validId} failed:`, err);
+    });
+    return { message: 'Backup run initiated' };
+  });
+
+  ipcMain.handle(IPC.BACKUP_CANCEL, async (_event, runId: unknown) => {
+    const validId = UuidSchema.parse(runId);
+    const cancelled = backupService.cancelRun(validId);
+    if (!cancelled) throw new Error('No active run found to cancel');
+    return { message: 'Backup run cancelled' };
+  });
+
+  // --- Runs ---
+
+  ipcMain.handle(IPC.RUN_HISTORY, async (_event, jobId: unknown) => {
+    const validId = UuidSchema.parse(jobId);
+    return runRepo.findByJobId(validId);
+  });
+
+  // --- Source Browse ---
+
+  ipcMain.handle(IPC.SOURCE_BROWSE, async (_event, type: unknown) => {
+    const sourceType = SourceBrowseSchema.parse(type);
+    const win = BrowserWindow.getFocusedWindow();
+    if (!win) return null;
+
+    const properties: Electron.OpenDialogOptions['properties'] =
+      sourceType === 'folder' ? ['openDirectory'] : ['openFile'];
+
+    const result = await dialog.showOpenDialog(win, {
+      properties,
+      title: sourceType === 'folder' ? 'Select Folder to Back Up' : 'Select File to Back Up',
+    });
+
+    return result.canceled ? null : result.filePaths[0] ?? null;
+  });
+
+  // --- Settings ---
+
+  ipcMain.handle(IPC.SETTINGS_GET, async () => {
+    return currentSettings;
+  });
+
+  ipcMain.handle(IPC.SETTINGS_UPDATE, async (_event, settings: unknown) => {
+    const parsed = AppSettingsSchema.parse(settings);
+    currentSettings = { ...currentSettings, ...parsed };
+    return currentSettings;
+  });
+}

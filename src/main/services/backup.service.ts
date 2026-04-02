@@ -1,0 +1,127 @@
+import path from 'path';
+import { BrowserWindow } from 'electron';
+import { BackupJobRepository } from '../database/repositories/backup-job.repo';
+import { BackupRunRepository } from '../database/repositories/backup-run.repo';
+import { LocationRepository } from '../database/repositories/location.repo';
+import { spawnRobocopy } from './robocopy';
+import { IPC } from '../../shared/ipc-channels';
+import type { BackupProgress } from '../../shared/types';
+import type Database from 'better-sqlite3';
+import type { ChildProcess } from 'child_process';
+
+export class BackupService {
+  private jobRepo: BackupJobRepository;
+  private runRepo: BackupRunRepository;
+  private locRepo: LocationRepository;
+  private activeProcesses = new Map<string, ChildProcess>();
+
+  constructor(db: Database.Database) {
+    this.jobRepo = new BackupJobRepository(db);
+    this.runRepo = new BackupRunRepository(db);
+    this.locRepo = new LocationRepository(db);
+  }
+
+  async executeJob(jobId: string): Promise<void> {
+    const job = this.jobRepo.findById(jobId);
+    if (!job) throw new Error(`Job not found: ${jobId}`);
+
+    for (const locationId of job.locationIds) {
+      const location = this.locRepo.findById(locationId);
+      if (!location || !location.isActive) continue;
+
+      // Determine destination path
+      const destPath = job.sourceType === 'folder'
+        ? path.join(location.path, job.name)
+        : location.path;
+
+      const run = this.runRepo.create(job.id, locationId);
+
+      try {
+        const { process: proc, result } = spawnRobocopy(
+          job.sourcePath,
+          destPath,
+          job.sourceType,
+          (progress) => {
+            // Update run progress in database
+            this.runRepo.updateProgress(run.id, progress.filesCopied, progress.bytesCopied);
+
+            // Send progress to renderer
+            this.sendProgress({
+              runId: run.id,
+              jobId: job.id,
+              locationId,
+              filesCopied: progress.filesCopied,
+              bytesCopied: progress.bytesCopied,
+              currentFile: progress.currentFile,
+              status: 'running',
+            });
+          }
+        );
+
+        this.activeProcesses.set(run.id, proc);
+
+        const robocopyResult = await result;
+        this.activeProcesses.delete(run.id);
+
+        if (robocopyResult.success) {
+          this.runRepo.updateProgress(run.id, robocopyResult.filesCopied, robocopyResult.bytesCopied);
+          this.runRepo.complete(run.id, 'completed');
+          this.sendProgress({
+            runId: run.id,
+            jobId: job.id,
+            locationId,
+            filesCopied: robocopyResult.filesCopied,
+            bytesCopied: robocopyResult.bytesCopied,
+            currentFile: '',
+            status: 'completed',
+          });
+        } else {
+          this.runRepo.complete(run.id, 'failed', robocopyResult.errorMessage ?? undefined);
+          this.sendProgress({
+            runId: run.id,
+            jobId: job.id,
+            locationId,
+            filesCopied: robocopyResult.filesCopied,
+            bytesCopied: robocopyResult.bytesCopied,
+            currentFile: '',
+            status: 'failed',
+          });
+        }
+      } catch (err: any) {
+        this.activeProcesses.delete(run.id);
+        this.runRepo.complete(run.id, 'failed', err.message);
+        this.sendProgress({
+          runId: run.id,
+          jobId: job.id,
+          locationId,
+          filesCopied: 0,
+          bytesCopied: 0,
+          currentFile: '',
+          status: 'failed',
+        });
+      }
+    }
+
+    // Update job timestamps
+    const now = new Date().toISOString();
+    this.jobRepo.updateRunTimestamps(jobId, now, null);
+  }
+
+  cancelRun(runId: string): boolean {
+    const proc = this.activeProcesses.get(runId);
+    if (proc) {
+      proc.kill();
+      this.activeProcesses.delete(runId);
+      this.runRepo.complete(runId, 'cancelled');
+      return true;
+    }
+    return false;
+  }
+
+  private sendProgress(progress: BackupProgress): void {
+    const windows = BrowserWindow.getAllWindows();
+    for (const win of windows) {
+      win.webContents.send(IPC.RUN_PROGRESS, progress);
+    }
+  }
+}

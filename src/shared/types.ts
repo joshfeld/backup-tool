@@ -1,0 +1,93 @@
+export interface BackupLocation {
+  id: string;
+  name: string;
+  path: string;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type SourceType = 'folder' | 'file';
+export type FrequencyType = 'manual' | 'interval' | 'daily' | 'weekly' | 'monthly' | 'cron';
+export type RunStatus = 'running' | 'completed' | 'failed' | 'cancelled';
+
+export interface FrequencyValue {
+  hours?: number;
+  time?: string;
+  day?: string;
+  dayOfMonth?: number;
+  expression?: string;
+}
+
+export interface BackupJob {
+  id: string;
+  name: string;
+  sourcePath: string;
+  sourceType: SourceType;
+  frequencyType: FrequencyType;
+  frequencyValue: FrequencyValue | null;
+  isActive: boolean;
+  lastRunAt: string | null;
+  nextRunAt: string | null;
+  locationIds: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface BackupRun {
+  id: string;
+  jobId: string;
+  locationId: string;
+  status: RunStatus;
+  startedAt: string;
+  completedAt: string | null;
+  filesCopied: number;
+  bytesCopied: number;
+  errorMessage: string | null;
+}
+
+export interface CreateLocationDto {
+  name: string;
+  path: string;
+}
+
+export interface UpdateLocationDto {
+  name?: string;
+  path?: string;
+  isActive?: boolean;
+}
+
+export interface CreateBackupJobDto {
+  name: string;
+  sourcePath: string;
+  sourceType: SourceType;
+  frequencyType: FrequencyType;
+  frequencyValue: FrequencyValue | null;
+  locationIds: string[];
+}
+
+export interface UpdateBackupJobDto {
+  name?: string;
+  frequencyType?: FrequencyType;
+  frequencyValue?: FrequencyValue | null;
+  locationIds?: string[];
+  isActive?: boolean;
+}
+
+export interface BackupProgress {
+  runId: string;
+  jobId: string;
+  locationId: string;
+  filesCopied: number;
+  bytesCopied: number;
+  currentFile: string;
+  status: RunStatus;
+}
+
+export type AppView = 'dashboard' | 'locations' | 'backups' | 'settings';
+
+export interface AppSettings {
+  closeToTray: boolean;
+  startOnBoot: boolean;
+  logRetentionDays: number;
+}
