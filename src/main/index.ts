@@ -30,17 +30,19 @@ const createWindow = (): void => {
     },
   });
 
-  // Set Content Security Policy
-  mainWindow.webContents.session.webRequest.onHeadersReceived((details, callback) => {
-    callback({
-      responseHeaders: {
-        ...details.responseHeaders,
-        'Content-Security-Policy': [
-          "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:",
-        ],
-      },
+  // Set Content Security Policy (relaxed in dev for Vite HMR)
+  if (!MAIN_WINDOW_VITE_DEV_SERVER_URL) {
+    mainWindow.webContents.session.webRequest.onHeadersReceived((details, callback) => {
+      callback({
+        responseHeaders: {
+          ...details.responseHeaders,
+          'Content-Security-Policy': [
+            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:",
+          ],
+        },
+      });
     });
-  });
+  }
 
   // X button behavior: minimize to tray instead of quitting (if setting enabled)
   mainWindow.on('close', (event) => {

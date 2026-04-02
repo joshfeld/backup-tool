@@ -1,6 +1,9 @@
 import Database from 'better-sqlite3';
-import fs from 'fs';
-import path from 'path';
+import initialMigration from './001_initial.sql?raw';
+
+const migrations: { version: number; sql: string }[] = [
+  { version: 1, sql: initialMigration },
+];
 
 export function runMigrations(db: Database.Database): void {
   // Create migrations tracking table
@@ -16,13 +19,8 @@ export function runMigrations(db: Database.Database): void {
       .map((row: any) => row.version as number)
   );
 
-  const migrationsDir = path.join(__dirname, '.');
-  const migrationFiles = getMigrationFiles(migrationsDir);
-
-  for (const { version, filePath } of migrationFiles) {
+  for (const { version, sql } of migrations) {
     if (appliedVersions.has(version)) continue;
-
-    const sql = fs.readFileSync(filePath, 'utf-8');
 
     db.transaction(() => {
       db.exec(sql);
@@ -47,26 +45,4 @@ export function runMigrationsFromSQL(db: Database.Database, sqlStatements: strin
       db.prepare('INSERT INTO schema_migrations (version) VALUES (?)').run(version);
     })();
   }
-}
-
-interface MigrationFile {
-  version: number;
-  filePath: string;
-}
-
-function getMigrationFiles(dir: string): MigrationFile[] {
-  if (!fs.existsSync(dir)) return [];
-
-  return fs.readdirSync(dir)
-    .filter((f) => f.endsWith('.sql'))
-    .map((f) => {
-      const match = f.match(/^(\d+)_/);
-      if (!match) return null;
-      return {
-        version: parseInt(match[1], 10),
-        filePath: path.join(dir, f),
-      };
-    })
-    .filter((m): m is MigrationFile => m !== null)
-    .sort((a, b) => a.version - b.version);
 }

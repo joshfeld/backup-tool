@@ -3,7 +3,7 @@
   "productName": "Backup Tool",
   "version": "1.0.0",
   "description": "Local backup management tool with scheduling and incremental file copying",
-  "main": ".vite/build/main.js",
+  "main": ".vite/build/index.js",
   "private": true,
   "scripts": {
     "start": "electron-forge start",
@@ -54,6 +54,7 @@
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
     "@types/uuid": "^10.0.0",
+    "@vitejs/plugin-react": "^6.0.1",
     "autoprefixer": "^10.4.27",
     "electron": "41.1.1",
     "jsdom": "^29.0.1",
