@@ -49,11 +49,11 @@ export class BackupRunRepository {
     ).run(filesCopied, bytesCopied, id);
   }
 
-  complete(id: string, status: RunStatus, errorMessage?: string): void {
+  complete(id: string, status: RunStatus, errorMessage?: string, outputLog?: string): void {
     const now = new Date().toISOString();
     this.db.prepare(
-      'UPDATE backup_runs SET status = ?, completed_at = ?, error_message = ? WHERE id = ?'
-    ).run(status, now, errorMessage ?? null, id);
+      'UPDATE backup_runs SET status = ?, completed_at = ?, error_message = ?, output_log = ? WHERE id = ?'
+    ).run(status, now, errorMessage ?? null, outputLog ?? null, id);
   }
 
   deleteOlderThan(days: number): number {
@@ -76,6 +76,7 @@ export class BackupRunRepository {
       filesCopied: row.files_copied,
       bytesCopied: row.bytes_copied,
       errorMessage: row.error_message,
+      outputLog: row.output_log,
     };
   }
 }

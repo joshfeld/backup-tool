@@ -14,10 +14,13 @@ export interface RobocopyResult {
   bytesCopied: number;
   success: boolean;
   errorMessage: string | null;
+  outputLog: string;
 }
 
 // Characters that could be used for command injection
-const DANGEROUS_CHARS = /[;&|`$><\n\r]/;
+// Note: $ is allowed because UNC paths like \\wsl$\Ubuntu use it.
+// This is safe because we use spawn with shell: false (no shell expansion).
+const DANGEROUS_CHARS = /[;&|`><\n\r]/;
 
 export function validatePathForExec(p: string): void {
   if (!validateAbsolutePath(p)) {
@@ -86,17 +89,21 @@ export function spawnRobocopy(
   let bytesCopied = 0;
   let currentFile = '';
   let stderrOutput = '';
+  let stdoutOutput = '';
 
   const result = new Promise<RobocopyResult>((resolve) => {
     proc.stdout?.on('data', (data: Buffer) => {
+      stdoutOutput += data.toString();
       const lines = data.toString().split(/\r?\n/);
       for (const line of lines) {
         const trimmed = line.trim();
         if (!trimmed) continue;
 
         // Parse robocopy output lines
-        // New File lines look like: "          1234    C:\path\to\file.txt"
-        const fileMatch = trimmed.match(/^\s*(\d+)\s+(.+)$/);
+        // With /NJH /NJS /NDL /NP /BYTES, lines look like:
+        //   "New File           1234    C:\path\to\file.txt"
+        //   "Newer              1234    C:\path\to\file.txt"
+        const fileMatch = trimmed.match(/^(?:New File|Newer|Older|Changed|Modified|Extra File|Lonely)\s+(\d+)\s+(.+)$/i);
         if (fileMatch) {
           const bytes = parseInt(fileMatch[1], 10);
           if (!isNaN(bytes)) {
@@ -129,22 +136,26 @@ export function spawnRobocopy(
       const exitCode = code ?? 1;
       const success = exitCode < 8;
 
+      const outputLog = (stdoutOutput + (stderrOutput ? '\n--- STDERR ---\n' + stderrOutput : '')).trim();
       resolve({
         exitCode,
         filesCopied,
         bytesCopied,
         success,
         errorMessage: success ? null : (stderrOutput || `Robocopy exited with code ${exitCode}`),
+        outputLog,
       });
     });
 
     proc.on('error', (err) => {
+      const outputLog = (stdoutOutput + (stderrOutput ? '\n--- STDERR ---\n' + stderrOutput : '')).trim();
       resolve({
         exitCode: -1,
         filesCopied,
         bytesCopied,
         success: false,
         errorMessage: err.message,
+        outputLog: outputLog || err.message,
       });
     });
   });

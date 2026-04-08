@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { BackupJob, CreateBackupJobDto, UpdateBackupJobDto, BackupRun } from '../../shared/types';
+import type { BackupJob, CreateBackupJobDto, UpdateBackupJobDto, BackupRun, BackupProgress } from '../../shared/types';
 
 interface BackupState {
   jobs: BackupJob[];
@@ -12,6 +12,7 @@ interface BackupState {
   deleteJob: (id: string) => Promise<void>;
   runNow: (id: string) => Promise<void>;
   fetchRunHistory: (jobId: string) => Promise<void>;
+  handleProgress: (progress: BackupProgress) => void;
 }
 
 export const useBackupStore = create<BackupState>((set) => ({
@@ -60,5 +61,42 @@ export const useBackupStore = create<BackupState>((set) => ({
     set((state) => ({
       runs: { ...state.runs, [jobId]: history },
     }));
+  },
+
+  handleProgress: (progress) => {
+    set((state) => {
+      const jobRuns = state.runs[progress.jobId];
+      if (!jobRuns) return state;
+
+      const existingRun = jobRuns.find((r) => r.id === progress.runId);
+      let updatedRuns: BackupRun[];
+
+      if (existingRun) {
+        updatedRuns = jobRuns.map((r) =>
+          r.id === progress.runId
+            ? { ...r, status: progress.status, filesCopied: progress.filesCopied, bytesCopied: progress.bytesCopied }
+            : r
+        );
+      } else {
+        // New run appeared — add a placeholder entry
+        updatedRuns = [
+          {
+            id: progress.runId,
+            jobId: progress.jobId,
+            locationId: progress.locationId,
+            status: progress.status,
+            filesCopied: progress.filesCopied,
+            bytesCopied: progress.bytesCopied,
+            startedAt: new Date().toISOString(),
+            completedAt: null,
+            errorMessage: null,
+            outputLog: null,
+          },
+          ...jobRuns,
+        ];
+      }
+
+      return { runs: { ...state.runs, [progress.jobId]: updatedRuns } };
+    });
   },
 }));

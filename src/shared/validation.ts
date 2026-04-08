@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-const absolutePathRegex = /^[a-zA-Z]:\\|^\//;
+const absolutePathRegex = /^[a-zA-Z]:\\|^\\\\[^\\]|^\//;
 
 const safePath = z.string().min(1).max(1024).refine(
   (val) => absolutePathRegex.test(val),

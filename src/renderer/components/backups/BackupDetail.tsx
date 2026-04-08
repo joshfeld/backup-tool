@@ -1,8 +1,8 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useBackupStore } from '../../stores/backup.store';
 import { Header } from '../layout/Header';
 import { FREQUENCY_LABELS } from '../../lib/constants';
-import type { BackupJob, BackupLocation } from '../../../shared/types';
+import type { BackupJob, BackupLocation, BackupProgress, BackupRun } from '../../../shared/types';
 
 interface BackupDetailProps {
   job: BackupJob;
@@ -13,17 +13,50 @@ interface BackupDetailProps {
 }
 
 export function BackupDetail({ job, locations, onBack, onEdit, onDelete }: BackupDetailProps) {
-  const { runs, fetchRunHistory, runNow } = useBackupStore();
+  const { runs, fetchRunHistory, runNow, handleProgress } = useBackupStore();
   const jobRuns = runs[job.id] || [];
   const targetLocations = locations.filter((l) => job.locationIds.includes(l.id));
+  const [expandedRunId, setExpandedRunId] = useState<string | null>(null);
+  const [runDetail, setRunDetail] = useState<BackupRun | null>(null);
+  const [loadingLog, setLoadingLog] = useState(false);
 
   useEffect(() => {
     fetchRunHistory(job.id);
   }, [job.id, fetchRunHistory]);
 
+  // Subscribe to real-time progress updates
+  useEffect(() => {
+    const unsubscribe = window.electronAPI.runs.onProgress((progress: BackupProgress) => {
+      if (progress.jobId === job.id) {
+        handleProgress(progress);
+      }
+      // Re-fetch from DB when a run completes/fails to get accurate final state
+      if (progress.jobId === job.id && (progress.status === 'completed' || progress.status === 'failed')) {
+        fetchRunHistory(job.id);
+      }
+    });
+    return unsubscribe;
+  }, [job.id, handleProgress, fetchRunHistory]);
+
   const handleRunNow = async () => {
     await runNow(job.id);
     fetchRunHistory(job.id);
+  };
+
+  const handleRowClick = async (runId: string) => {
+    if (expandedRunId === runId) {
+      setExpandedRunId(null);
+      setRunDetail(null);
+      return;
+    }
+    setExpandedRunId(runId);
+    setLoadingLog(true);
+    try {
+      const detail = await window.electronAPI.runs.get(runId);
+      setRunDetail(detail);
+    } finally {
+      setLoadingLog(false);
+    }
   };
 
   return (
@@ -107,8 +140,13 @@ export function BackupDetail({ job, locations, onBack, onEdit, onDelete }: Backu
             <tbody className="divide-y divide-gray-200">
               {jobRuns.map((run) => {
                 const loc = locations.find((l) => l.id === run.locationId);
+                const isExpanded = expandedRunId === run.id;
                 return (
-                  <tr key={run.id}>
+                  <tr
+                    key={run.id}
+                    className="cursor-pointer hover:bg-gray-50"
+                    onClick={() => handleRowClick(run.id)}
+                  >
                     <td className="px-4 py-3 text-sm text-gray-900">
                       {new Date(run.startedAt).toLocaleString()}
                     </td>
@@ -132,6 +170,33 @@ export function BackupDetail({ job, locations, onBack, onEdit, onDelete }: Backu
               })}
             </tbody>
           </table>
+
+          {/* Expanded log panel */}
+          {expandedRunId && (
+            <div className="border-t border-gray-200 bg-gray-50 p-4">
+              <div className="flex items-center justify-between mb-2">
+                <h4 className="text-sm font-medium text-gray-700">Output Log</h4>
+                <button
+                  onClick={() => { setExpandedRunId(null); setRunDetail(null); }}
+                  className="text-xs text-gray-500 hover:text-gray-700"
+                >
+                  Close
+                </button>
+              </div>
+              {loadingLog ? (
+                <p className="text-sm text-gray-400">Loading...</p>
+              ) : runDetail?.errorMessage ? (
+                <div className="mb-3 px-3 py-2 bg-red-50 border border-red-200 rounded text-sm text-red-700">
+                  {runDetail.errorMessage}
+                </div>
+              ) : null}
+              {!loadingLog && (
+                <pre className="text-xs text-gray-600 bg-white border border-gray-200 rounded p-3 max-h-64 overflow-auto whitespace-pre-wrap font-mono">
+                  {runDetail?.outputLog || 'No output log available for this run.'}
+                </pre>
+              )}
+            </div>
+          )}
         </div>
       )}
     </div>

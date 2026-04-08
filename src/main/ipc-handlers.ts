@@ -178,6 +178,11 @@ export function registerIpcHandlers(db: Database.Database): void {
     return runRepo.findByJobId(validId);
   });
 
+  ipcMain.handle(IPC.RUN_GET, async (_event, runId: unknown) => {
+    const validId = UuidSchema.parse(runId);
+    return runRepo.findById(validId);
+  });
+
   // --- Source Browse ---
 
   ipcMain.handle(IPC.SOURCE_BROWSE, async (_event, type: unknown) => {

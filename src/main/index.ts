@@ -16,7 +16,12 @@ let scheduler: SchedulerService | null = null;
 let isQuitting = false;
 
 const createWindow = (): void => {
+  const iconPath = app.isPackaged
+    ? path.join(process.resourcesPath, 'assets/icon.png')
+    : path.join(app.getAppPath(), 'assets/icon.png');
+
   mainWindow = new BrowserWindow({
+    icon: iconPath,
     width: 1200,
     height: 800,
     minWidth: 900,
@@ -61,10 +66,10 @@ const createWindow = (): void => {
 };
 
 function createTray(): void {
-  // Create a simple 16x16 tray icon (blue square)
-  const icon = nativeImage.createFromDataURL(
-    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAARklEQVQ4T2NkoBAwUqifgWoGjBowagCGEKDYC4MhDCg2YNQLo14YCgYMfBhQ7AXcYTBqwKgXKA6DUR8GFHuBYi+MhgEAAPkFEBHLMj4AAAAASUVORK5CYII='
-  );
+  const iconPath = app.isPackaged
+    ? path.join(process.resourcesPath, 'assets/icon.png')
+    : path.join(app.getAppPath(), 'assets/icon.png');
+  const icon = nativeImage.createFromPath(iconPath).resize({ width: 16, height: 16 });
 
   tray = new Tray(icon);
   tray.setToolTip('Backup Tool');

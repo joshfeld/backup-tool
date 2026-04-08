@@ -45,6 +45,8 @@ const electronAPI = {
   runs: {
     history: (jobId: string): Promise<BackupRun[]> =>
       ipcRenderer.invoke(IPC.RUN_HISTORY, jobId),
+    get: (runId: string): Promise<BackupRun | null> =>
+      ipcRenderer.invoke(IPC.RUN_GET, runId),
     onProgress: (callback: (data: BackupProgress) => void): (() => void) => {
       const handler = (_event: Electron.IpcRendererEvent, data: BackupProgress) => callback(data);
       ipcRenderer.on(IPC.RUN_PROGRESS, handler);

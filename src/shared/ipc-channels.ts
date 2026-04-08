@@ -17,6 +17,7 @@ export const IPC = {
 
   // Runs / Progress
   RUN_HISTORY: 'run:history',
+  RUN_GET: 'run:get',
   RUN_PROGRESS: 'run:progress',
 
   // Source selection

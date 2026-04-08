@@ -44,6 +44,7 @@ export interface BackupRun {
   filesCopied: number;
   bytesCopied: number;
   errorMessage: string | null;
+  outputLog: string | null;
 }
 
 export interface CreateLocationDto {

@@ -65,7 +65,7 @@ export class BackupService {
 
         if (robocopyResult.success) {
           this.runRepo.updateProgress(run.id, robocopyResult.filesCopied, robocopyResult.bytesCopied);
-          this.runRepo.complete(run.id, 'completed');
+          this.runRepo.complete(run.id, 'completed', undefined, robocopyResult.outputLog);
           this.sendProgress({
             runId: run.id,
             jobId: job.id,
@@ -76,7 +76,7 @@ export class BackupService {
             status: 'completed',
           });
         } else {
-          this.runRepo.complete(run.id, 'failed', robocopyResult.errorMessage ?? undefined);
+          this.runRepo.complete(run.id, 'failed', robocopyResult.errorMessage ?? undefined, robocopyResult.outputLog);
           this.sendProgress({
             runId: run.id,
             jobId: job.id,
@@ -89,7 +89,7 @@ export class BackupService {
         }
       } catch (err: any) {
         this.activeProcesses.delete(run.id);
-        this.runRepo.complete(run.id, 'failed', err.message);
+        this.runRepo.complete(run.id, 'failed', err.message, err.message);
         this.sendProgress({
           runId: run.id,
           jobId: job.id,

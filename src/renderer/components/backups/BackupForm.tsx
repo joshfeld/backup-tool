@@ -159,9 +159,10 @@ export function BackupForm({ open, onOpenChange, editingJob, locations }: Backup
                 <input
                   type="text"
                   value={sourcePath}
-                  readOnly
-                  placeholder={`Select a ${sourceType} to back up`}
-                  className="flex-1 px-3 py-2 border border-gray-300 rounded-md text-sm bg-gray-50"
+                  onChange={(e) => setSourcePath(e.target.value)}
+                  placeholder={`Select or type a path (e.g. \\\\wsl$\\Ubuntu\\home\\...)`}
+                  className="flex-1 px-3 py-2 border border-gray-300 rounded-md text-sm"
+                  disabled={isEditing}
                 />
                 <button
                   type="button"

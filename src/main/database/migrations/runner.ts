@@ -1,8 +1,10 @@
 import Database from 'better-sqlite3';
 import initialMigration from './001_initial.sql?raw';
+import runOutputLogMigration from './002_run_output_log.sql?raw';
 
 const migrations: { version: number; sql: string }[] = [
   { version: 1, sql: initialMigration },
+  { version: 2, sql: runOutputLogMigration },
 ];
 
 export function runMigrations(db: Database.Database): void {

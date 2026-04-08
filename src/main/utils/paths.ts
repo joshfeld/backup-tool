@@ -27,8 +27,8 @@ export function getLogPath(): string {
 }
 
 export function validateAbsolutePath(p: string): boolean {
-  // Must be absolute (Windows drive letter or Unix root)
-  const isAbsolute = /^[a-zA-Z]:[/\\]/.test(p) || p.startsWith('/');
+  // Must be absolute (Windows drive letter, UNC path, or Unix root)
+  const isAbsolute = /^[a-zA-Z]:[/\\]/.test(p) || /^\\\\[^\\]/.test(p) || p.startsWith('/');
   // Must not contain parent traversal
   const hasTraversal = p.includes('..');
   return isAbsolute && !hasTraversal;
