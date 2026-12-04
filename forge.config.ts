@@ -5,13 +5,30 @@ import { FuseV1Options, FuseVersion } from '@electron/fuses';
 import { MakerSquirrel } from '@electron-forge/maker-squirrel';
 import { MakerZIP } from '@electron-forge/maker-zip';
 
+// Modules left out of the Vite bundle (and their runtime dependencies), which
+// must be copied into the packaged app.
+const nativeModules = ['better-sqlite3', 'bindings', 'file-uri-to-path'];
+const packagedPaths = [
+  '/.vite',
+  '/package.json',
+  ...nativeModules.map((name) => `/node_modules/${name}`),
+];
+
 const config: ForgeConfig = {
   packagerConfig: {
     asar: true,
+    icon: 'assets/icon',
+    // Copied to resources/assets, where the window and tray icons are loaded from
+    extraResource: ['assets'],
+    // Replaces the Vite plugin's default, which packages only /.vite
+    ignore: (file: string) =>
+      !!file &&
+      file !== '/node_modules' &&
+      !packagedPaths.some((p) => file === p || file.startsWith(`${p}/`)),
   },
   rebuildConfig: {},
   makers: [
-    new MakerSquirrel({}),
+    new MakerSquirrel({ setupIcon: 'assets/icon.ico' }),
     new MakerZIP({}, ['darwin']),
   ],
   plugins: [
