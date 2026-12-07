@@ -18,6 +18,7 @@ import { validateAbsolutePath } from './utils/paths';
 import { claimJobFolder, getDestinationPath } from './services/job-folder';
 import { getJobNameError } from '../shared/job-name';
 import { getExclusionsError } from '../shared/exclusions';
+import { JOB_ALREADY_RUNNING } from '../shared/backup-run';
 import { SettingsStore } from './settings';
 import { setStartOnBoot } from './login-item';
 import { AppUpdater, NOT_READY_ERROR } from './updater';
@@ -204,11 +205,16 @@ export function registerIpcHandlers(db: Database.Database, services: IpcServices
     const validId = UuidSchema.parse(id);
     const job = jobRepo.findById(validId);
     if (!job) throw new Error('Backup job not found');
+    if (backupService.isJobRunning(validId)) throw new Error(JOB_ALREADY_RUNNING);
     // Execute asynchronously - don't await so the IPC returns immediately
     backupService.executeJob(validId).catch((err) => {
       console.error(`Backup job ${validId} failed:`, err);
     });
     return { message: 'Backup run initiated' };
+  });
+
+  ipcMain.handle(IPC.BACKUP_IS_RUNNING, async (_event, id: unknown) => {
+    return backupService.isJobRunning(UuidSchema.parse(id));
   });
 
   ipcMain.handle(IPC.BACKUP_CANCEL, async (_event, runId: unknown) => {

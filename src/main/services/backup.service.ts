@@ -7,10 +7,11 @@ import { describeKeeping, keepFiles, pruneKeptFiles } from './kept-files';
 import { claimJobFolder, getDestinationPath } from './job-folder';
 import { IPC } from '../../shared/ipc-channels';
 import { getJobNameError } from '../../shared/job-name';
-import type { BackupProgress } from '../../shared/types';
+import type { BackupJob, BackupProgress } from '../../shared/types';
 import type Database from 'better-sqlite3';
 import type { ChildProcess } from 'child_process';
 import { EventEmitter } from 'events';
+import { JOB_ALREADY_RUNNING } from '../../shared/backup-run';
 
 /**
  * Runs backup jobs. Emits 'run-finished' with the final BackupProgress of each run
@@ -23,6 +24,8 @@ export class BackupService extends EventEmitter {
   private activeProcesses = new Map<string, ChildProcess>();
   /** Runs stopped with cancelRun, whose robocopy result must not overwrite "cancelled" */
   private cancelledRuns = new Set<string>();
+  /** Jobs with a run in progress, from the start of their first location to the end of their last */
+  private runningJobs = new Set<string>();
 
   constructor(db: Database.Database) {
     super();
@@ -31,10 +34,31 @@ export class BackupService extends EventEmitter {
     this.locRepo = new LocationRepository(db);
   }
 
+  /** True from when a job starts running until its last location is done */
+  isJobRunning(jobId: string): boolean {
+    return this.runningJobs.has(jobId);
+  }
+
+  /**
+   * Backs a job up to each of its locations in turn. A job runs only once at a
+   * time: two mirrors into one folder would trip over each other, so a second
+   * request while it's running throws JOB_ALREADY_RUNNING.
+   */
   async executeJob(jobId: string): Promise<void> {
     const job = this.jobRepo.findById(jobId);
     if (!job) throw new Error(`Job not found: ${jobId}`);
+    if (this.runningJobs.has(jobId)) throw new Error(JOB_ALREADY_RUNNING);
 
+    this.runningJobs.add(jobId);
+    try {
+      await this.runAtLocations(job);
+    } finally {
+      this.runningJobs.delete(jobId);
+    }
+  }
+
+  private async runAtLocations(job: BackupJob): Promise<void> {
+    const jobId = job.id;
     for (const locationId of job.locationIds) {
       const location = this.locRepo.findById(locationId);
       if (!location || !location.isActive) continue;

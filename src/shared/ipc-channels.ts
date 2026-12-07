@@ -13,6 +13,7 @@ export const IPC = {
   BACKUP_UPDATE: 'backup:update',
   BACKUP_DELETE: 'backup:delete',
   BACKUP_RUN_NOW: 'backup:run-now',
+  BACKUP_IS_RUNNING: 'backup:is-running',
   BACKUP_CANCEL: 'backup:cancel',
   BACKUP_CLAIM_FOLDER: 'backup:claim-folder',
   BACKUP_OPEN_FOLDER: 'backup:open-folder',

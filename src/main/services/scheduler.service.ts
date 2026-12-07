@@ -1,6 +1,7 @@
 import cron from 'node-cron';
 import { BackupJobRepository } from '../database/repositories/backup-job.repo';
 import { BackupService } from './backup.service';
+import { JOB_ALREADY_RUNNING } from '../../shared/backup-run';
 import { nextCronRun, normalizeCronWeekdays } from './cron-next';
 import type { BackupJob, FrequencyType, FrequencyValue } from '../../shared/types';
 import type Database from 'better-sqlite3';
@@ -71,11 +72,7 @@ export class SchedulerService {
 
     const task = cron.schedule(expression, async () => {
       this.recordNextRun(job.id, expression);
-      try {
-        await this.backupService.executeJob(job.id);
-      } catch (err) {
-        console.error(`Scheduled backup failed for job ${job.id}:`, err);
-      }
+      await this.runScheduled(job.id);
     });
     this.tasks.set(job.id, task);
     this.recordNextRun(job.id, expression);
@@ -122,13 +119,22 @@ export class SchedulerService {
       if (Date.now() < next) return;
       next = nextIntervalRun(next, intervalMs, Date.now());
       this.jobRepo.setNextRunAt(job.id, new Date(next).toISOString());
-      try {
-        await this.backupService.executeJob(job.id);
-      } catch (err) {
-        console.error(`Scheduled backup failed for job ${job.id}:`, err);
-      }
+      await this.runScheduled(job.id);
     }, INTERVAL_CHECK_MS);
     this.tasks.set(job.id, { destroy: () => clearInterval(timer) });
+  }
+
+  /** Runs a job that's due, skipping it if its previous run hasn't finished. */
+  private async runScheduled(jobId: string): Promise<void> {
+    try {
+      await this.backupService.executeJob(jobId);
+    } catch (err) {
+      if (err instanceof Error && err.message === JOB_ALREADY_RUNNING) {
+        console.log(`Skipped scheduled backup for job ${jobId}: it's still running`);
+      } else {
+        console.error(`Scheduled backup failed for job ${jobId}:`, err);
+      }
+    }
   }
 
   private recordNextRun(jobId: string, expression: string): void {
