@@ -5,6 +5,7 @@ import { FuseV1Options, FuseVersion } from '@electron/fuses';
 import { MakerSquirrel } from '@electron-forge/maker-squirrel';
 import { MakerZIP } from '@electron-forge/maker-zip';
 import { PublisherGitHub } from '@electron-forge/publisher-github';
+import { removeLocales, trimBetterSqlite } from './build/trim-package';
 
 // Modules left out of the Vite bundle (and their runtime dependencies), which
 // must be copied into the packaged app.
@@ -29,6 +30,19 @@ const config: ForgeConfig = {
       !!file &&
       file !== '/node_modules' &&
       !packagedPaths.some((p) => file === p || file.startsWith(`${p}/`)),
+    // Leave out what the app never uses, to make the installer and updates smaller
+    afterExtract: [
+      ({ buildPath }) => {
+        const removed = removeLocales(buildPath);
+        console.log(`Removed ${(removed / 1048576).toFixed(1)} MB of unused Chromium languages`);
+      },
+    ],
+    afterCopy: [
+      ({ buildPath, platform, arch }) => {
+        const removed = trimBetterSqlite(buildPath, platform, arch);
+        console.log(`Removed ${(removed / 1048576).toFixed(1)} MB of unused better-sqlite3 files`);
+      },
+    ],
   },
   rebuildConfig: {
     // better-sqlite3 ships a Node-API binary that works with any Electron version.
