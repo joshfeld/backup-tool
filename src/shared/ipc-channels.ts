@@ -14,6 +14,7 @@ export const IPC = {
   BACKUP_DELETE: 'backup:delete',
   BACKUP_RUN_NOW: 'backup:run-now',
   BACKUP_CANCEL: 'backup:cancel',
+  BACKUP_CLAIM_FOLDER: 'backup:claim-folder',
 
   // Runs / Progress
   RUN_HISTORY: 'run:history',

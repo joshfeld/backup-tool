@@ -14,6 +14,8 @@ import { BackupJobRepository } from './database/repositories/backup-job.repo';
 import { BackupRunRepository } from './database/repositories/backup-run.repo';
 import { BackupService } from './services/backup.service';
 import { validateAbsolutePath } from './utils/paths';
+import { claimJobFolder, getDestinationPath } from './services/job-folder';
+import { getJobNameError } from '../shared/job-name';
 import type { AppSettings } from '../shared/types';
 import type Database from 'better-sqlite3';
 import fs from 'fs';
@@ -180,6 +182,28 @@ export function registerIpcHandlers(db: Database.Database): void {
     const cancelled = backupService.cancelRun(validId);
     if (!cancelled) throw new Error('No active run found to cancel');
     return { message: 'Backup run cancelled' };
+  });
+
+  // The user confirmed that an existing folder a run refused is this job's to mirror into
+  ipcMain.handle(IPC.BACKUP_CLAIM_FOLDER, async (_event, runId: unknown) => {
+    const run = runRepo.findById(UuidSchema.parse(runId));
+    const job = run ? jobRepo.findById(run.jobId) : null;
+    const location = run ? locationRepo.findById(run.locationId) : null;
+    if (!run || !job || !location) throw new Error('Backup run not found');
+    if (job.sourceType !== 'folder') throw new Error('Only folder backups use their own folder');
+
+    const nameError = getJobNameError(job.name);
+    if (nameError) throw new Error(`${nameError}. Rename the job first.`);
+
+    const folder = getDestinationPath(job, location);
+    const claim = claimJobFolder({
+      jobId: job.id,
+      folder,
+      locationPaths: locationRepo.findAll().map((l) => l.path),
+      adoptExisting: true,
+    });
+    if (!claim.ok) throw new Error(claim.message);
+    return { folder };
   });
 
   // --- Runs ---

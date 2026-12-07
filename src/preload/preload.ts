@@ -41,6 +41,8 @@ const electronAPI = {
       ipcRenderer.invoke(IPC.BACKUP_RUN_NOW, id),
     cancel: (runId: string): Promise<void> =>
       ipcRenderer.invoke(IPC.BACKUP_CANCEL, runId),
+    claimFolder: (runId: string): Promise<{ folder: string }> =>
+      ipcRenderer.invoke(IPC.BACKUP_CLAIM_FOLDER, runId),
   },
   runs: {
     history: (jobId: string): Promise<BackupRun[]> =>

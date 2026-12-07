@@ -56,6 +56,26 @@ export class BackupRunRepository {
     ).run(status, now, errorMessage ?? null, outputLog ?? null, id);
   }
 
+  setDestPath(id: string, destPath: string): void {
+    this.db.prepare('UPDATE backup_runs SET dest_path = ? WHERE id = ?').run(destPath, id);
+  }
+
+  /**
+   * True if the job ran at this location before job folders were marked, and has not
+   * run there since. Its folder from then has no marker, so it may be taken over once.
+   * Runs the app refused ("Not run: ...") never touched the folder, so they don't count.
+   */
+  ranHereOnlyBeforeMarkers(jobId: string, locationId: string): boolean {
+    const row = this.db.prepare(
+      `SELECT
+         COALESCE(SUM(dest_path IS NULL AND status != 'running'
+           AND (error_message IS NULL OR error_message NOT LIKE 'Not run:%')), 0) AS legacy,
+         COALESCE(SUM(dest_path IS NOT NULL), 0) AS marked
+       FROM backup_runs WHERE job_id = ? AND location_id = ?`
+    ).get(jobId, locationId) as { legacy: number; marked: number };
+    return row.legacy > 0 && row.marked === 0;
+  }
+
   deleteOlderThan(days: number): number {
     const cutoff = new Date();
     cutoff.setDate(cutoff.getDate() - days);
@@ -77,6 +97,7 @@ export class BackupRunRepository {
       bytesCopied: row.bytes_copied,
       errorMessage: row.error_message,
       outputLog: row.output_log,
+      destPath: row.dest_path ?? null,
     };
   }
 }

@@ -45,6 +45,8 @@ export interface BackupRun {
   bytesCopied: number;
   errorMessage: string | null;
   outputLog: string | null;
+  /** Where the run copied to. Not recorded before job folders were marked. */
+  destPath: string | null;
 }
 
 export interface CreateLocationDto {

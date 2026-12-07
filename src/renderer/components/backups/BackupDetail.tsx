@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { useBackupStore } from '../../stores/backup.store';
 import { Header } from '../layout/Header';
 import { FREQUENCY_LABELS } from '../../lib/constants';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { FOLDER_NOT_CLAIMED } from '../../../shared/destination';
 import type { BackupJob, BackupLocation, BackupProgress, BackupRun } from '../../../shared/types';
 
 interface BackupDetailProps {
@@ -19,6 +21,25 @@ export function BackupDetail({ job, locations, onBack, onEdit, onDelete }: Backu
   const [expandedRunId, setExpandedRunId] = useState<string | null>(null);
   const [runDetail, setRunDetail] = useState<BackupRun | null>(null);
   const [loadingLog, setLoadingLog] = useState(false);
+  const [confirmClaim, setConfirmClaim] = useState(false);
+  const [claimResult, setClaimResult] = useState<{ ok: boolean; message: string } | null>(null);
+
+  // A run refused because its folder already existed can be pointed at that folder
+  const claimableRun =
+    job.sourceType === 'folder' && runDetail?.errorMessage?.includes(FOLDER_NOT_CLAIMED) ? runDetail : null;
+  const claimLocation = claimableRun ? locations.find((l) => l.id === claimableRun.locationId) : undefined;
+  const claimFolder = claimLocation ? `${claimLocation.path.replace(/[\\/]+$/, '')}\\${job.name}` : '';
+
+  const handleClaim = async () => {
+    if (!claimableRun) return;
+    try {
+      const { folder } = await window.electronAPI.backups.claimFolder(claimableRun.id);
+      setClaimResult({ ok: true, message: `${folder} is now this job's folder. Use Run Now to back up into it.` });
+    } catch (err: any) {
+      const message = String(err?.message ?? err).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+      setClaimResult({ ok: false, message });
+    }
+  };
 
   useEffect(() => {
     fetchRunHistory(job.id);
@@ -44,6 +65,7 @@ export function BackupDetail({ job, locations, onBack, onEdit, onDelete }: Backu
   };
 
   const handleRowClick = async (runId: string) => {
+    setClaimResult(null);
     if (expandedRunId === runId) {
       setExpandedRunId(null);
       setRunDetail(null);
@@ -190,6 +212,29 @@ export function BackupDetail({ job, locations, onBack, onEdit, onDelete }: Backu
                   {runDetail.errorMessage}
                 </div>
               ) : null}
+              {!loadingLog && claimableRun && claimLocation && !claimResult?.ok && (
+                <div className="mb-3 flex items-center gap-3">
+                  <button
+                    onClick={() => setConfirmClaim(true)}
+                    className="px-3 py-1.5 text-sm border border-gray-300 rounded-md bg-white hover:bg-gray-100"
+                  >
+                    Use this folder
+                  </button>
+                  <span className="text-xs text-gray-500">Only if this folder is meant for this backup.</span>
+                </div>
+              )}
+              {!loadingLog && claimResult && (
+                <div className={`mb-3 px-3 py-2 rounded text-sm border ${
+                  claimResult.ok ? 'bg-green-50 border-green-200 text-green-700' : 'bg-red-50 border-red-200 text-red-700'
+                }`}>
+                  {claimResult.message}
+                </div>
+              )}
+              {!loadingLog && runDetail?.destPath && (
+                <p className="mb-2 text-xs text-gray-500">
+                  Destination: <span className="font-mono">{runDetail.destPath}</span>
+                </p>
+              )}
               {!loadingLog && (
                 <pre className="text-xs text-gray-600 bg-white border border-gray-200 rounded p-3 max-h-64 overflow-auto whitespace-pre-wrap font-mono">
                   {runDetail?.outputLog || 'No output log available for this run.'}
@@ -199,6 +244,16 @@ export function BackupDetail({ job, locations, onBack, onEdit, onDelete }: Backu
           )}
         </div>
       )}
+
+      <ConfirmDialog
+        open={confirmClaim}
+        onOpenChange={setConfirmClaim}
+        title="Use this existing folder?"
+        description={`Backups for "${job.name}" will go into ${claimFolder}. Each run makes it an exact copy of the source and permanently deletes anything else in it.`}
+        confirmLabel="Use this folder"
+        destructive
+        onConfirm={handleClaim}
+      />
     </div>
   );
 }

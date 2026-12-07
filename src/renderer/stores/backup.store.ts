@@ -91,6 +91,7 @@ export const useBackupStore = create<BackupState>((set) => ({
             completedAt: null,
             errorMessage: null,
             outputLog: null,
+            destPath: null,
           },
           ...jobRuns,
         ];

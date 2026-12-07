@@ -1,5 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import Database from 'better-sqlite3';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
 import { runMigrations } from '../../src/main/database/migrations/runner';
 import { LocationRepository } from '../../src/main/database/repositories/location.repo';
 import { BackupJobRepository } from '../../src/main/database/repositories/backup-job.repo';
@@ -22,6 +25,7 @@ let db: Database.Database;
 let jobRepo: BackupJobRepository;
 let locA: string;
 let locB: string;
+let tmp: string;
 
 // An existing folder, so the handlers' existence check passes
 const job = (name: string, locationIds = [locA], sourceType: 'folder' | 'file' = 'folder') => ({
@@ -42,11 +46,18 @@ beforeEach(() => {
   registerIpcHandlers(db);
   jobRepo = new BackupJobRepository(db);
   const locations = new LocationRepository(db);
-  locA = locations.create({ name: 'A', path: 'E:\\Backups' }).id;
-  locB = locations.create({ name: 'B', path: 'F:\\Backups' }).id;
+  // Real folders, because runs check their destination on disk
+  tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'duplicate-names-test-'));
+  fs.mkdirSync(path.join(tmp, 'A'));
+  fs.mkdirSync(path.join(tmp, 'B'));
+  locA = locations.create({ name: 'A', path: path.join(tmp, 'A') }).id;
+  locB = locations.create({ name: 'B', path: path.join(tmp, 'B') }).id;
 });
 
-afterEach(() => db.close());
+afterEach(() => {
+  db.close();
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
 
 describe('saving jobs with duplicate names', () => {
   it('rejects a new job whose name differs only in case or spacing', async () => {
@@ -87,7 +98,7 @@ describe('running jobs saved with duplicate names', () => {
     expect(runs.findByJobId(first.id)[0].errorMessage).toContain('same name');
     // Only the second job's run at location B was allowed to start
     expect(spawnRobocopy).toHaveBeenCalledTimes(1);
-    expect(vi.mocked(spawnRobocopy).mock.calls[0][1]).toBe('F:\\Backups\\photos');
+    expect(vi.mocked(spawnRobocopy).mock.calls[0][1]).toBe(path.join(tmp, 'B', 'photos'));
   });
 
   it('does not count a file job with the same name as a clash', async () => {

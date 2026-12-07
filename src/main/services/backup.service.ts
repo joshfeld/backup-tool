@@ -1,9 +1,9 @@
-import path from 'path';
 import { BrowserWindow } from 'electron';
 import { BackupJobRepository } from '../database/repositories/backup-job.repo';
 import { BackupRunRepository } from '../database/repositories/backup-run.repo';
 import { LocationRepository } from '../database/repositories/location.repo';
 import { spawnRobocopy } from './robocopy';
+import { claimJobFolder, getDestinationPath } from './job-folder';
 import { IPC } from '../../shared/ipc-channels';
 import { getJobNameError } from '../../shared/job-name';
 import type { BackupProgress } from '../../shared/types';
@@ -30,10 +30,7 @@ export class BackupService {
       const location = this.locRepo.findById(locationId);
       if (!location || !location.isActive) continue;
 
-      // Determine destination path
-      const destPath = job.sourceType === 'folder'
-        ? path.join(location.path, job.name)
-        : location.path;
+      const destPath = getDestinationPath(job, location);
 
       const run = this.runRepo.create(job.id, locationId);
 
@@ -51,6 +48,18 @@ export class BackupService {
         if (sharesFolder) {
           throw new Error('Not run: another job with the same name backs up to this location. Rename one of them.');
         }
+
+        // Mirror only into a folder this job created and marked
+        if (job.sourceType === 'folder') {
+          const claim = claimJobFolder({
+            jobId: job.id,
+            folder: destPath,
+            locationPaths: this.locRepo.findAll().map((l) => l.path),
+            adoptExisting: this.runRepo.ranHereOnlyBeforeMarkers(job.id, locationId),
+          });
+          if (!claim.ok) throw new Error(`Not run: ${claim.message}`);
+        }
+        this.runRepo.setDestPath(run.id, destPath);
 
         const { process: proc, result } = spawnRobocopy(
           job.sourcePath,

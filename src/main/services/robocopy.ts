@@ -1,6 +1,7 @@
 import { spawn, ChildProcess } from 'child_process';
 import path from 'path';
 import { validateAbsolutePath } from '../utils/paths';
+import { MARKER_FILE } from '../../shared/destination';
 
 export interface RobocopyProgress {
   filesCopied: number;
@@ -44,6 +45,7 @@ export function buildRobocopyArgs(
       sourcePath,
       destPath,
       '/MIR',        // Mirror - incremental, only copies changes
+      '/XF', MARKER_FILE, // Keep the job's folder marker; don't copy any from the source
       '/R:3',        // Retry 3 times
       '/W:5',        // Wait 5 seconds between retries
       '/NJH',        // No job header
