@@ -74,6 +74,75 @@ describe('SchedulerService.syncJob', () => {
   });
 });
 
+describe('every N hours', () => {
+  const HOUR = 3_600_000;
+  const start = new Date(2026, 11, 7, 22, 13).getTime(); // A time that isn't on the hour
+  const every = (hours: number) => ({ frequencyType: 'interval' as const, frequencyValue: { hours } });
+  const nextRun = (id: string) => Date.parse(reload(id).nextRunAt!);
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(start);
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it('runs that many hours after it was saved, then evenly, overnight too', async () => {
+    const job = createJob('Every 5', every(5));
+    scheduler.syncJob(job);
+    expect(nextRun(job.id)).toBe(start + 5 * HOUR);
+
+    await vi.advanceTimersByTimeAsync(5 * HOUR - 60_000);
+    expect(executeJob).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(executeJob).toHaveBeenCalledTimes(1);
+    expect(nextRun(job.id)).toBe(start + 10 * HOUR);
+
+    await vi.advanceTimersByTimeAsync(5 * HOUR);
+    expect(executeJob).toHaveBeenCalledTimes(2);
+    expect(nextRun(job.id)).toBe(start + 15 * HOUR);
+  });
+
+  it('keeps its timing when the job is edited in other ways', async () => {
+    const job = createJob('Every 5', every(5));
+    scheduler.syncJob(job);
+    await vi.advanceTimersByTimeAsync(2 * HOUR);
+    scheduler.syncJob({ ...reload(job.id), name: 'Renamed' });
+    expect(nextRun(job.id)).toBe(start + 5 * HOUR);
+  });
+
+  it('starts again from now when made shorter, or resumed', async () => {
+    const job = createJob('Every 12', every(12));
+    scheduler.syncJob(job);
+    await vi.advanceTimersByTimeAsync(HOUR);
+    scheduler.syncJob(jobs.update(job.id, { frequencyValue: { hours: 2 } })!);
+    expect(nextRun(job.id)).toBe(start + 3 * HOUR);
+
+    scheduler.syncJob(jobs.update(job.id, { isActive: false })!);
+    expect(reload(job.id).nextRunAt).toBeNull();
+    expect(scheduler.getScheduledJobIds()).toEqual([]);
+    await vi.advanceTimersByTimeAsync(HOUR);
+    scheduler.syncJob(jobs.update(job.id, { isActive: true })!);
+    expect(nextRun(job.id)).toBe(start + 4 * HOUR);
+  });
+
+  it('runs once after the computer slept through runs, keeping the spacing', async () => {
+    const job = createJob('Every 5', every(5));
+    scheduler.syncJob(job);
+    vi.setSystemTime(start + 17 * HOUR); // Woke up after three runs were due
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(executeJob).toHaveBeenCalledTimes(1);
+    expect(nextRun(job.id)).toBe(start + 20 * HOUR);
+  });
+
+  it('runs one missed while the app was closed at startup, then that many hours later', async () => {
+    const job = createJob('Every 5', every(5));
+    jobs.setNextRunAt(job.id, new Date(start - HOUR).toISOString());
+    await scheduler.initialize();
+    expect(executeJob).toHaveBeenCalledWith(job.id);
+    expect(nextRun(job.id)).toBe(start + 5 * HOUR);
+  });
+});
+
 describe('SchedulerService.initialize', () => {
   it('runs active jobs that were due while the app was closed, then stores their next runs', async () => {
     const missed = createJob('Missed');
