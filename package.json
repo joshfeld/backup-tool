@@ -1,7 +1,7 @@
 {
   "name": "backup-tool",
   "productName": "Backup Tool",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Local backup management tool with scheduling and incremental file copying",
   "main": ".vite/build/index.cjs",
   "private": true,
