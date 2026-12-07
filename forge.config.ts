@@ -20,6 +20,9 @@ const config: ForgeConfig = {
     icon: 'assets/icon',
     // Copied to resources/assets, where the window and tray icons are loaded from
     extraResource: ['assets'],
+    // The installer names the Start menu folder after the exe's company, which
+    // otherwise comes from package.json's author
+    win32metadata: { CompanyName: 'Backup Tool' },
     // Replaces the Vite plugin's default, which packages only /.vite
     ignore: (file: string) =>
       !!file &&
@@ -32,7 +35,13 @@ const config: ForgeConfig = {
     ignoreModules: ['better-sqlite3'],
   },
   makers: [
-    new MakerSquirrel({ setupIcon: 'assets/icon.ico' }),
+    new MakerSquirrel({
+      setupIcon: 'assets/icon.ico',
+      // Publisher shown in Settings > Apps, matching the exe's company
+      authors: 'Backup Tool',
+      // Otherwise generated from authors
+      copyright: `Copyright © ${new Date().getFullYear()} joshfeld`,
+    }),
     new MakerZIP({}, ['darwin']),
   ],
   plugins: [
