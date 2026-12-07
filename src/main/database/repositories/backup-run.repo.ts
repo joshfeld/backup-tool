@@ -56,6 +56,19 @@ export class BackupRunRepository {
     ).run(status, now, errorMessage ?? null, outputLog ?? null, id);
   }
 
+  /**
+   * Marks every run still "running" as failed with `message`. Call it at startup,
+   * before any run starts: those runs were cut off by a crash. Returns how many.
+   */
+  failRunning(message: string): number {
+    const result = this.db.prepare(
+      `UPDATE backup_runs SET status = 'failed', completed_at = ?, error_message = ?,
+         output_log = COALESCE(output_log, ?)
+       WHERE status = 'running'`
+    ).run(new Date().toISOString(), message, message);
+    return result.changes;
+  }
+
   setDestPath(id: string, destPath: string): void {
     this.db.prepare('UPDATE backup_runs SET dest_path = ? WHERE id = ?').run(destPath, id);
   }

@@ -11,7 +11,7 @@ import type { BackupJob, BackupProgress } from '../../shared/types';
 import type Database from 'better-sqlite3';
 import type { ChildProcess } from 'child_process';
 import { EventEmitter } from 'events';
-import { JOB_ALREADY_RUNNING } from '../../shared/backup-run';
+import { INTERRUPTED_RUN, JOB_ALREADY_RUNNING, STOPPED_BY_QUIT } from '../../shared/backup-run';
 
 /**
  * Runs backup jobs. Emits 'run-finished' with the final BackupProgress of each run
@@ -26,6 +26,8 @@ export class BackupService extends EventEmitter {
   private cancelledRuns = new Set<string>();
   /** Jobs with a run in progress, from the start of their first location to the end of their last */
   private runningJobs = new Set<string>();
+  /** Set by stopAll as the app quits: no run continues or starts, and the database may be closed */
+  private stopped = false;
 
   constructor(db: Database.Database) {
     super();
@@ -45,6 +47,7 @@ export class BackupService extends EventEmitter {
    * request while it's running throws JOB_ALREADY_RUNNING.
    */
   async executeJob(jobId: string): Promise<void> {
+    if (this.stopped) return;
     const job = this.jobRepo.findById(jobId);
     if (!job) throw new Error(`Job not found: ${jobId}`);
     if (this.runningJobs.has(jobId)) throw new Error(JOB_ALREADY_RUNNING);
@@ -60,6 +63,7 @@ export class BackupService extends EventEmitter {
   private async runAtLocations(job: BackupJob): Promise<void> {
     const jobId = job.id;
     for (const locationId of job.locationIds) {
+      if (this.stopped) return;
       const location = this.locRepo.findById(locationId);
       if (!location || !location.isActive) continue;
 
@@ -106,6 +110,7 @@ export class BackupService extends EventEmitter {
           this.activeProcesses.set(run.id, preview.process);
           const plan = await preview.result;
           this.activeProcesses.delete(run.id);
+          if (this.stopped) return; // stopAll has recorded the outcome
           if (this.cancelledRuns.delete(run.id)) continue;
           if (!plan.ok) throw new Error(plan.errorMessage ?? 'Could not check what the backup would change');
 
@@ -148,6 +153,7 @@ export class BackupService extends EventEmitter {
 
         const robocopyResult = await result;
         this.activeProcesses.delete(run.id);
+        if (this.stopped) return; // stopAll has recorded the outcome
 
         // A stopped robocopy can still look successful; cancelRun has recorded the outcome
         if (this.cancelledRuns.delete(run.id)) continue;
@@ -180,6 +186,7 @@ export class BackupService extends EventEmitter {
         }
       } catch (err: any) {
         this.activeProcesses.delete(run.id);
+        if (this.stopped) return;
         this.runRepo.complete(run.id, 'failed', err.message, err.message);
         this.sendProgress({
           runId: run.id,
@@ -200,6 +207,28 @@ export class BackupService extends EventEmitter {
   /** True while robocopy is copying for any run */
   hasActiveRuns(): boolean {
     return this.activeProcesses.size > 0;
+  }
+
+  /**
+   * Marks runs left "running" by a crash as failed. Call once at startup, before
+   * any job runs. Returns how many there were.
+   */
+  failInterruptedRuns(): number {
+    return this.runRepo.failRunning(INTERRUPTED_RUN);
+  }
+
+  /**
+   * Stops every run as the app quits, so robocopy doesn't carry on after the app
+   * has gone, and records them as stopped. Nothing runs afterwards. Call it
+   * before the database closes.
+   */
+  stopAll(): void {
+    this.stopped = true;
+    for (const [runId, proc] of this.activeProcesses) {
+      proc.kill();
+      this.runRepo.complete(runId, 'cancelled', STOPPED_BY_QUIT, STOPPED_BY_QUIT);
+    }
+    this.activeProcesses.clear();
   }
 
   cancelRun(runId: string): boolean {
