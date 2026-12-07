@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Tray, Menu, nativeImage, Notification } from 'electron';
+import { app, BrowserWindow, Tray, Menu, nativeImage, Notification, session } from 'electron';
 import path from 'path';
 import { getDatabase, closeDatabase } from './database/connection';
 import { registerIpcHandlers } from './ipc-handlers';
@@ -8,6 +8,8 @@ import { startRunHistoryPruning } from './services/run-history';
 import { BackupRunRepository } from './database/repositories/backup-run.repo';
 import { SettingsStore, DEFAULT_SETTINGS } from './settings';
 import { setStartOnBoot, START_HIDDEN_ARG } from './login-item';
+import { applyContentSecurityPolicy, denyAllPermissions, lockDownWebContents } from './web-security';
+import { pathToFileURL } from 'url';
 
 // Don't leave a startup entry pointing at an uninstalled app
 if (process.argv[1] === '--squirrel-uninstall') {
@@ -64,18 +66,9 @@ const createWindow = (): void => {
     },
   });
 
-  // Set Content Security Policy (relaxed in dev for Vite HMR)
+  // Not in development, where Vite's live reload needs inline scripts
   if (!MAIN_WINDOW_VITE_DEV_SERVER_URL) {
-    mainWindow.webContents.session.webRequest.onHeadersReceived((details, callback) => {
-      callback({
-        responseHeaders: {
-          ...details.responseHeaders,
-          'Content-Security-Policy': [
-            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:",
-          ],
-        },
-      });
-    });
+    applyContentSecurityPolicy(mainWindow.webContents.session);
   }
 
   // X button behavior: minimize to tray instead of quitting (if setting enabled)
@@ -87,12 +80,17 @@ const createWindow = (): void => {
   });
 
   // Load the renderer
-  if (MAIN_WINDOW_VITE_DEV_SERVER_URL) {
-    mainWindow.loadURL(MAIN_WINDOW_VITE_DEV_SERVER_URL);
-  } else {
-    mainWindow.loadFile(path.join(__dirname, `../renderer/${MAIN_WINDOW_VITE_NAME}/index.html`));
-  }
+  mainWindow.loadURL(appUrl);
 };
+
+// The app's own page, the only one its window may show
+const appUrl = MAIN_WINDOW_VITE_DEV_SERVER_URL
+  ?? pathToFileURL(path.join(__dirname, `../renderer/${MAIN_WINDOW_VITE_NAME}/index.html`)).href;
+
+// Applies to every window and web view the app creates
+app.on('web-contents-created', (_event, contents) => {
+  lockDownWebContents(contents, () => appUrl);
+});
 
 function createTray(): void {
   const iconPath = app.isPackaged
@@ -133,6 +131,8 @@ function createTray(): void {
 app.on('ready', () => {
   // Installer events and second copies only quit
   if (isSquirrelEvent || !isPrimaryInstance) return;
+
+  denyAllPermissions(session.defaultSession);
 
   // Initialize database, IPC handlers, and scheduler
   const db = getDatabase();
