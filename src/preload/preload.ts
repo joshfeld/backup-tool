@@ -62,6 +62,9 @@ const electronAPI = {
       ipcRenderer.invoke(IPC.RUN_PROBLEMS),
     dismiss: (runId: string): Promise<void> =>
       ipcRenderer.invoke(IPC.RUN_DISMISS, runId),
+    /** Opens the folder a run backed up into, in File Explorer */
+    openFolder: (runId: string): Promise<void> =>
+      ipcRenderer.invoke(IPC.RUN_OPEN_FOLDER, runId),
     onProblemsChanged: (callback: (problems: BackupProblem[]) => void): (() => void) => {
       const handler = (_event: Electron.IpcRendererEvent, problems: BackupProblem[]) => callback(problems);
       ipcRenderer.on(IPC.PROBLEMS_CHANGED, handler);

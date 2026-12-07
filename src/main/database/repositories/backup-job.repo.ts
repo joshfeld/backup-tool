@@ -1,6 +1,7 @@
 import Database from 'better-sqlite3';
 import { v4 as uuidv4 } from 'uuid';
 import type { BackupJob, CreateBackupJobDto, UpdateBackupJobDto } from '../../../shared/types';
+import { DEFAULT_KEEP_REMOVED_DAYS } from '../../../shared/destination';
 
 export class BackupJobRepository {
   constructor(private db: Database.Database) {}
@@ -40,9 +41,11 @@ export class BackupJobRepository {
 
     this.db.transaction(() => {
       this.db.prepare(
-        `INSERT INTO backup_jobs (id, name, source_path, source_type, frequency_type, frequency_value, is_active, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)`
-      ).run(id, dto.name, dto.sourcePath, dto.sourceType, dto.frequencyType, frequencyValue, now, now);
+        `INSERT INTO backup_jobs (id, name, source_path, source_type, frequency_type, frequency_value, is_active,
+           keep_removed_days, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`
+      ).run(id, dto.name, dto.sourcePath, dto.sourceType, dto.frequencyType, frequencyValue,
+        dto.keepRemovedDays ?? DEFAULT_KEEP_REMOVED_DAYS, now, now);
 
       const insertLocation = this.db.prepare(
         'INSERT INTO backup_job_locations (job_id, location_id) VALUES (?, ?)'
@@ -68,10 +71,12 @@ export class BackupJobRepository {
         ? (dto.frequencyValue ? JSON.stringify(dto.frequencyValue) : null)
         : (existing.frequencyValue ? JSON.stringify(existing.frequencyValue) : null);
       const isActive = dto.isActive !== undefined ? (dto.isActive ? 1 : 0) : (existing.isActive ? 1 : 0);
+      const keepRemovedDays = dto.keepRemovedDays ?? existing.keepRemovedDays;
 
       this.db.prepare(
-        `UPDATE backup_jobs SET name = ?, frequency_type = ?, frequency_value = ?, is_active = ?, updated_at = ? WHERE id = ?`
-      ).run(name, frequencyType, frequencyValue, isActive, now, id);
+        `UPDATE backup_jobs SET name = ?, frequency_type = ?, frequency_value = ?, is_active = ?,
+           keep_removed_days = ?, updated_at = ? WHERE id = ?`
+      ).run(name, frequencyType, frequencyValue, isActive, keepRemovedDays, now, id);
 
       if (dto.locationIds) {
         this.db.prepare('DELETE FROM backup_job_locations WHERE job_id = ?').run(id);
@@ -127,6 +132,7 @@ export class BackupJobRepository {
       lastRunAt: row.last_run_at,
       nextRunAt: row.next_run_at,
       locationIds: this.getLocationIds(row.id),
+      keepRemovedDays: row.keep_removed_days ?? DEFAULT_KEEP_REMOVED_DAYS,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     };

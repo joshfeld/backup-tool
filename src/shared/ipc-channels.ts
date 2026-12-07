@@ -22,6 +22,7 @@ export const IPC = {
   RUN_PROGRESS: 'run:progress',
   RUN_PROBLEMS: 'run:problems',
   RUN_DISMISS: 'run:dismiss',
+  RUN_OPEN_FOLDER: 'run:open-folder',
   PROBLEMS_CHANGED: 'run:problems-changed',
 
   // Sent by the main process, e.g. when a failure notification is clicked

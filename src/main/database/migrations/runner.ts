@@ -4,6 +4,7 @@ import runOutputLogMigration from './002_run_output_log.sql?raw';
 import runDestPathMigration from './003_run_dest_path.sql?raw';
 import settingsMigration from './004_settings.sql?raw';
 import runDismissedMigration from './005_run_dismissed.sql?raw';
+import jobKeepRemovedMigration from './006_job_keep_removed.sql?raw';
 
 const migrations: { version: number; sql: string }[] = [
   { version: 1, sql: initialMigration },
@@ -11,6 +12,7 @@ const migrations: { version: number; sql: string }[] = [
   { version: 3, sql: runDestPathMigration },
   { version: 4, sql: settingsMigration },
   { version: 5, sql: runDismissedMigration },
+  { version: 6, sql: jobKeepRemovedMigration },
 ];
 
 export function runMigrations(db: Database.Database): void {

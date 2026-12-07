@@ -5,7 +5,8 @@ import { FREQUENCY_LABELS } from '../../lib/constants';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { ProblemList } from '../shared/ProblemList';
 import { useProblemStore } from '../../stores/problem.store';
-import { FOLDER_NOT_CLAIMED } from '../../../shared/destination';
+import { FOLDER_NOT_CLAIMED, KEPT_FILES_DIR } from '../../../shared/destination';
+import { mainProcessErrorMessage } from '../../hooks/useUpdateStatus';
 import type { BackupJob, BackupLocation, BackupProgress, BackupRun } from '../../../shared/types';
 
 interface BackupDetailProps {
@@ -68,8 +69,19 @@ export function BackupDetail({ job, locations, onBack, onEdit, onDelete }: Backu
     fetchRunHistory(job.id);
   };
 
+  const [openError, setOpenError] = useState<string | null>(null);
+  const openFolder = async (runId: string) => {
+    setOpenError(null);
+    try {
+      await window.electronAPI.runs.openFolder(runId);
+    } catch (err) {
+      setOpenError(mainProcessErrorMessage(err));
+    }
+  };
+
   const handleRowClick = async (runId: string) => {
     setClaimResult(null);
+    setOpenError(null);
     if (expandedRunId === runId) {
       setExpandedRunId(null);
       setRunDetail(null);
@@ -128,7 +140,7 @@ export function BackupDetail({ job, locations, onBack, onEdit, onDelete }: Backu
         <dl className="grid grid-cols-2 gap-4 text-sm">
           <div>
             <dt className="text-gray-500">Source</dt>
-            <dd className="mt-1 font-mono text-gray-900">{job.sourcePath}</dd>
+            <dd className="mt-1 font-mono text-gray-900 break-all">{job.sourcePath}</dd>
           </div>
           <div>
             <dt className="text-gray-500">Type</dt>
@@ -142,6 +154,16 @@ export function BackupDetail({ job, locations, onBack, onEdit, onDelete }: Backu
             <dt className="text-gray-500">Status</dt>
             <dd className="mt-1 text-gray-900">{job.isActive ? 'Active' : 'Paused'}</dd>
           </div>
+          {job.sourceType === 'folder' && (
+            <div className="col-span-2">
+              <dt className="text-gray-500">Deleted and replaced files</dt>
+              <dd className="mt-1 text-gray-900">
+                {job.keepRemovedDays > 0
+                  ? `Kept for ${job.keepRemovedDays} day${job.keepRemovedDays === 1 ? '' : 's'}, in the ${KEPT_FILES_DIR} folder of each backup`
+                  : 'Not kept: deleted from the backup when deleted from the source'}
+              </dd>
+            </div>
+          )}
           <div className="col-span-2">
             <dt className="text-gray-500">Backup Locations</dt>
             <dd className="mt-1 text-gray-900">
@@ -241,9 +263,18 @@ export function BackupDetail({ job, locations, onBack, onEdit, onDelete }: Backu
                 </div>
               )}
               {!loadingLog && runDetail?.destPath && (
-                <p className="mb-2 text-xs text-gray-500">
-                  Destination: <span className="font-mono">{runDetail.destPath}</span>
-                </p>
+                <div className="mb-2 flex items-center gap-3">
+                  <p className="text-xs text-gray-500">
+                    Destination: <span className="font-mono">{runDetail.destPath}</span>
+                  </p>
+                  <button
+                    onClick={() => openFolder(runDetail.id)}
+                    className="px-2 py-1 text-xs border border-gray-300 rounded-md bg-white hover:bg-gray-100"
+                  >
+                    Open folder
+                  </button>
+                  {openError && <span className="text-xs text-red-600">{openError}</span>}
+                </div>
               )}
               {!loadingLog && (
                 <pre className="text-xs text-gray-600 bg-white border border-gray-200 rounded p-3 max-h-64 overflow-auto whitespace-pre-wrap font-mono">
@@ -259,7 +290,10 @@ export function BackupDetail({ job, locations, onBack, onEdit, onDelete }: Backu
         open={confirmClaim}
         onOpenChange={setConfirmClaim}
         title="Use this existing folder?"
-        description={`Backups for "${job.name}" will go into ${claimFolder}. Each run makes it an exact copy of the source and permanently deletes anything else in it.`}
+        description={`Backups for "${job.name}" will go into ${claimFolder}. Each run makes it an exact copy of the source. ` +
+          (job.keepRemovedDays > 0
+            ? `Anything else in it is moved to its ${KEPT_FILES_DIR} folder and permanently deleted after ${job.keepRemovedDays} days.`
+            : 'Anything else in it is permanently deleted.')}
         confirmLabel="Use this folder"
         destructive
         onConfirm={handleClaim}

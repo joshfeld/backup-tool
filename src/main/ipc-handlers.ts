@@ -1,4 +1,4 @@
-import { app, ipcMain, dialog, BrowserWindow } from 'electron';
+import { app, ipcMain, dialog, shell, BrowserWindow } from 'electron';
 import { IPC } from '../shared/ipc-channels';
 import {
   CreateLocationSchema,
@@ -285,6 +285,17 @@ export function registerIpcHandlers(db: Database.Database, services: IpcServices
     const validId = UuidSchema.parse(runId);
     const dismissed = alerts ? alerts.dismiss(validId) : runRepo.dismiss(validId);
     if (!dismissed) throw new Error('Failed backup run not found');
+  });
+
+  // Only folders the app recorded as a run's destination, never a path from the window
+  ipcMain.handle(IPC.RUN_OPEN_FOLDER, async (_event, runId: unknown) => {
+    const run = runRepo.findById(UuidSchema.parse(runId));
+    if (!run?.destPath) throw new Error('This run has no folder to open');
+    if (!fs.existsSync(run.destPath)) throw new Error('This folder no longer exists, or its drive is not connected');
+    // openPath runs files, so only ever give it a folder
+    if (!fs.statSync(run.destPath).isDirectory()) throw new Error('This run has no folder to open');
+    const error = await shell.openPath(run.destPath);
+    if (error) throw new Error(error);
   });
 
   // --- App updates ---

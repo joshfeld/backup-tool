@@ -39,6 +39,9 @@ const jobName = z.string().trim().max(255).superRefine((value, ctx) => {
   if (message) ctx.addIssue({ code: 'custom', message });
 });
 
+// 0 keeps none; up to 10 years
+const keepRemovedDays = z.number().int().min(0).max(3650);
+
 export const CreateBackupJobSchema = z.object({
   name: jobName,
   sourcePath: safePath,
@@ -46,6 +49,7 @@ export const CreateBackupJobSchema = z.object({
   frequencyType: z.enum(['manual', 'interval', 'daily', 'weekly', 'monthly', 'cron']),
   frequencyValue: frequencyValueSchema,
   locationIds: z.array(z.string().uuid()).min(1),
+  keepRemovedDays: keepRemovedDays.optional(),
 });
 
 export const UpdateBackupJobSchema = z.object({
@@ -54,6 +58,7 @@ export const UpdateBackupJobSchema = z.object({
   frequencyValue: frequencyValueSchema.optional(),
   locationIds: z.array(z.string().uuid()).min(1).optional(),
   isActive: z.boolean().optional(),
+  keepRemovedDays: keepRemovedDays.optional(),
 }).refine(
   (data) => Object.keys(data).length > 0,
   { message: 'At least one field must be provided' }
