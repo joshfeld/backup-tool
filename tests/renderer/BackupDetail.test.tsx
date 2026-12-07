@@ -42,6 +42,17 @@ beforeEach(() => {
 });
 
 describe('BackupDetail', () => {
+  it('opens the backup folder at a location, and explains why it could not', async () => {
+    const openFolder = vi.fn().mockRejectedValue(
+      new Error("Error invoking remote method 'backup:open-folder': Error: SSD Backup isn't available. Is its drive connected?")
+    );
+    (window as any).electronAPI.backups.openFolder = openFolder;
+    render(<BackupDetail job={mockJob} locations={mockLocations} onBack={() => {}} onEdit={() => {}} onDelete={() => {}} />);
+    screen.getByRole('button', { name: 'Open backup folder on SSD Backup' }).click();
+    expect(await screen.findByText("SSD Backup isn't available. Is its drive connected?")).toBeTruthy();
+    expect(openFolder).toHaveBeenCalledWith('job-1', 'loc-1');
+  });
+
   it('renders job name as title', () => {
     render(
       <BackupDetail
