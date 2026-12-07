@@ -6,6 +6,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   closeToTray: true,
   startOnBoot: false,
   logRetentionDays: 30,
+  autoUpdate: true,
 };
 
 /** App settings, saved in the database so they survive restarts. */

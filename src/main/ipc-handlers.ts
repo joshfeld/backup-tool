@@ -1,4 +1,4 @@
-import { ipcMain, dialog, BrowserWindow } from 'electron';
+import { app, ipcMain, dialog, BrowserWindow } from 'electron';
 import { IPC } from '../shared/ipc-channels';
 import {
   CreateLocationSchema,
@@ -19,6 +19,8 @@ import { claimJobFolder, getDestinationPath } from './services/job-folder';
 import { getJobNameError } from '../shared/job-name';
 import { SettingsStore } from './settings';
 import { setStartOnBoot } from './login-item';
+import { AppUpdater, NOT_READY_ERROR } from './updater';
+import type { UpdateStatus } from '../shared/types';
 import type Database from 'better-sqlite3';
 import fs from 'fs';
 
@@ -30,6 +32,8 @@ export interface IpcServices {
   backupService?: BackupService;
   /** Kept in step with saved jobs; tests can leave it out */
   scheduler?: SchedulerService;
+  /** Left out in development and tests, where updates are unsupported */
+  updater?: AppUpdater;
 }
 
 export function registerIpcHandlers(db: Database.Database, services: IpcServices = {}): void {
@@ -38,7 +42,7 @@ export function registerIpcHandlers(db: Database.Database, services: IpcServices
   const runRepo = new BackupRunRepository(db);
   const settings = services.settings ?? new SettingsStore(db);
   const backupService = services.backupService ?? new BackupService(db);
-  const { scheduler } = services;
+  const { scheduler, updater } = services;
 
   // --- Locations ---
 
@@ -264,5 +268,20 @@ export function registerIpcHandlers(db: Database.Database, services: IpcServices
     const updated = settings.update(parsed);
     if (parsed.startOnBoot !== undefined) setStartOnBoot(updated.startOnBoot);
     return updated;
+  });
+
+  // --- App updates ---
+
+  const unsupported = (): UpdateStatus => ({
+    state: 'unsupported', currentVersion: app.getVersion(), readyVersion: null, lastChecked: null, error: null,
+  });
+
+  ipcMain.handle(IPC.UPDATE_STATUS, async () => updater?.getStatus() ?? unsupported());
+
+  ipcMain.handle(IPC.UPDATE_CHECK, async () => updater?.check() ?? unsupported());
+
+  ipcMain.handle(IPC.UPDATE_INSTALL, async () => {
+    if (!updater) throw new Error(NOT_READY_ERROR);
+    updater.install();
   });
 }

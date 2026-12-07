@@ -1,4 +1,6 @@
+import { useState } from 'react';
 import { useUIStore } from '../../stores/ui.store';
+import { useUpdateStatus, mainProcessErrorMessage } from '../../hooks/useUpdateStatus';
 import type { AppView } from '../../../shared/types';
 
 const navItems: { view: AppView; label: string; icon: string }[] = [
@@ -32,6 +34,38 @@ export function Sidebar() {
           </button>
         ))}
       </nav>
+      <UpdateReady />
     </aside>
+  );
+}
+
+/** Offers a restart once a new version has been downloaded. */
+function UpdateReady() {
+  const [status] = useUpdateStatus();
+  const [error, setError] = useState<string | null>(null);
+  if (status?.state !== 'ready') return null;
+
+  const install = async () => {
+    setError(null);
+    try {
+      await window.electronAPI.updates.install();
+    } catch (err) {
+      setError(mainProcessErrorMessage(err));
+    }
+  };
+
+  return (
+    <div className="p-3 border-t border-gray-700">
+      <p className="text-xs text-gray-400 mb-2">
+        {status.readyVersion ? `Version ${status.readyVersion}` : 'A new version'} is ready.
+      </p>
+      <button
+        onClick={install}
+        className="w-full px-3 py-2 text-sm rounded-md bg-blue-600 text-white hover:bg-blue-700"
+      >
+        Restart to update
+      </button>
+      {error && <p className="text-xs text-red-400 mt-2">{error}</p>}
+    </div>
   );
 }

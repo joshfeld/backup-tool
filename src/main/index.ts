@@ -1,4 +1,5 @@
-import { app, BrowserWindow, Tray, Menu, nativeImage, Notification, session } from 'electron';
+import { app, autoUpdater, BrowserWindow, Tray, Menu, nativeImage, session } from 'electron';
+import fs from 'fs';
 import path from 'path';
 import { getDatabase, closeDatabase } from './database/connection';
 import { registerIpcHandlers } from './ipc-handlers';
@@ -9,7 +10,14 @@ import { BackupRunRepository } from './database/repositories/backup-run.repo';
 import { SettingsStore, DEFAULT_SETTINGS } from './settings';
 import { setStartOnBoot, START_HIDDEN_ARG } from './login-item';
 import { applyContentSecurityPolicy, denyAllPermissions, lockDownWebContents } from './web-security';
+import { AppUpdater } from './updater';
+import { IPC } from '../shared/ipc-channels';
 import { pathToFileURL } from 'url';
+
+// Updates are checked shortly after starting, then every few hours. Right after
+// installing, Squirrel is still busy, so the first check waits longer.
+const FIRST_UPDATE_CHECK_MS = process.argv.includes('--squirrel-firstrun') ? 10 * 60_000 : 60_000;
+const UPDATE_CHECK_INTERVAL_MS = 4 * 60 * 60_000;
 
 // Don't leave a startup entry pointing at an uninstalled app
 if (process.argv[1] === '--squirrel-uninstall') {
@@ -38,6 +46,8 @@ let tray: Tray | null = null;
 let scheduler: SchedulerService | null = null;
 let settings: SettingsStore | null = null;
 let stopPruning: (() => void) | null = null;
+let updater: AppUpdater | null = null;
+let stopUpdateChecks: (() => void) | null = null;
 let isQuitting = false;
 
 const getSettings = () => settings?.get() ?? DEFAULT_SETTINGS;
@@ -100,8 +110,19 @@ function createTray(): void {
 
   tray = new Tray(icon);
   tray.setToolTip('Backup Tool');
+  updateTrayMenu();
 
-  const contextMenu = Menu.buildFromTemplate([
+  // Double-click tray icon to show window
+  tray.on('double-click', () => {
+    mainWindow?.show();
+    mainWindow?.focus();
+  });
+}
+
+function updateTrayMenu(): void {
+  if (!tray) return;
+  const updateReady = updater?.getStatus().state === 'ready';
+  tray.setContextMenu(Menu.buildFromTemplate([
     {
       label: 'Show Window',
       click: () => {
@@ -109,6 +130,18 @@ function createTray(): void {
         mainWindow?.focus();
       },
     },
+    ...(updateReady
+      ? [{
+          label: 'Restart to Update',
+          click: () => {
+            try {
+              updater?.install();
+            } catch (err: any) {
+              tray?.displayBalloon({ title: 'Backup Tool', content: err.message });
+            }
+          },
+        }]
+      : []),
     { type: 'separator' },
     {
       label: 'Quit',
@@ -117,14 +150,25 @@ function createTray(): void {
         app.quit();
       },
     },
-  ]);
+  ]));
+}
 
-  tray.setContextMenu(contextMenu);
-
-  // Double-click tray icon to show window
-  tray.on('double-click', () => {
-    mainWindow?.show();
-    mainWindow?.focus();
+function createUpdater(backupService: BackupService): AppUpdater {
+  // Only the copy the installer put in place can update itself
+  const updateExe = path.resolve(path.dirname(process.execPath), '..', 'Update.exe');
+  return new AppUpdater({
+    autoUpdater,
+    feedUrl: UPDATE_FEED_URL,
+    supported: process.platform === 'win32' && app.isPackaged && fs.existsSync(updateExe),
+    currentVersion: app.getVersion(),
+    isBusy: () => backupService.hasActiveRuns(),
+    beforeInstall: () => {
+      isQuitting = true; // So closing the window quits instead of hiding it in the tray
+    },
+    onChange: (status) => {
+      for (const win of BrowserWindow.getAllWindows()) win.webContents.send(IPC.UPDATE_CHANGED, status);
+      updateTrayMenu();
+    },
   });
 }
 
@@ -139,7 +183,13 @@ app.on('ready', () => {
   settings = new SettingsStore(db);
   const backupService = new BackupService(db);
   scheduler = new SchedulerService(db, backupService);
-  registerIpcHandlers(db, { settings, backupService, scheduler });
+  updater = createUpdater(backupService);
+  registerIpcHandlers(db, { settings, backupService, scheduler, updater });
+  stopUpdateChecks = updater.startAutomaticChecks(
+    () => getSettings().autoUpdate,
+    FIRST_UPDATE_CHECK_MS,
+    UPDATE_CHECK_INTERVAL_MS
+  );
 
   // Keeps the startup entry in line with the setting, e.g. after a development run saved it
   setStartOnBoot(settings.get().startOnBoot);
@@ -171,6 +221,7 @@ app.on('before-quit', () => {
   isQuitting = true;
   if (scheduler) scheduler.stopAll();
   stopPruning?.();
+  stopUpdateChecks?.();
   closeDatabase();
 });
 
@@ -181,3 +232,5 @@ export function getMainWindow(): BrowserWindow | null {
 // Vite dev server URL and window name declarations
 declare const MAIN_WINDOW_VITE_DEV_SERVER_URL: string | undefined;
 declare const MAIN_WINDOW_VITE_NAME: string;
+// Where updates come from, set at build time in vite.main.config.ts
+declare const UPDATE_FEED_URL: string;

@@ -12,6 +12,7 @@ A Windows desktop app that backs up files and folders to local or network drives
 - **System tray**: closing the window keeps the app running in the tray, so scheduled backups still happen
 - **Start when you sign in**: optionally start the installed app in the tray when you sign in to Windows
 - **History cleanup**: run history older than a set number of days (30 by default) is removed automatically
+- **Automatic updates**: the installed app downloads new versions from this repository's GitHub releases in the background
 
 ## How backups work
 
@@ -50,6 +51,12 @@ The installer isn't code-signed, so Windows SmartScreen may warn you before runn
 
 Your locations, jobs, run history and settings are stored in `%APPDATA%\Backup Tool\data.db`. They are kept when you update or uninstall the app. Uninstalling removes the app from Windows' startup list.
 
+### Updates
+
+The installed app checks for a new version a minute after it starts, then every 4 hours, and downloads it in the background. The new version is used the next time the app starts. To use it straight away, choose **Restart to update** in the sidebar or the tray menu. A restart waits until no backup is running.
+
+Updates come from the latest published release at [github.com/joshfeld/backup-tool/releases](https://github.com/joshfeld/backup-tool/releases). You can check by hand, or turn automatic checks off, under **Settings > Updates**. Copies run with `npm start` don't update.
+
 ## Development
 
 Requirements:
@@ -77,6 +84,29 @@ npm start
 | `npm run test:watch` | Run tests in watch mode |
 | `npm run package` | Package the app without an installer, into `out\` |
 | `npm run make` | Build the Windows installer |
+| `npm run publish` | Build the installer and upload it to a draft GitHub release (used by the release workflow) |
+
+### Releasing a new version
+
+1. Bump the version. This commits the change and tags it, e.g. `v1.0.1`:
+
+   ```bash
+   npm version patch
+   ```
+
+   Use `minor` or `major` for bigger changes.
+
+2. Push the commit and the tag:
+
+   ```bash
+   git push --follow-tags
+   ```
+
+3. The **Release** workflow tests the app, builds the installer, and uploads it to a draft release. When it finishes, open the draft under **Releases** on GitHub, check the notes, and choose **Publish release**.
+
+Installed apps only see published releases, so nothing changes for them until the last step. Don't delete or rename `RELEASES` or the `.nupkg` file in a release: that's what the app updates from.
+
+To try updates without publishing, build with `BACKUP_TOOL_UPDATE_FEED` set to a folder URL that serves another build's `RELEASES` and `.nupkg` files.
 
 ### Tech stack
 
