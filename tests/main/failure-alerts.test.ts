@@ -10,7 +10,7 @@ import { dotBitmap, withCornerDot } from '../../src/main/alert-icons';
 import { BackupService } from '../../src/main/services/backup.service';
 import { registerIpcHandlers } from '../../src/main/ipc-handlers';
 import { IPC } from '../../src/shared/ipc-channels';
-import { JOB_ALREADY_RUNNING } from '../../src/shared/backup-run';
+import { INTERRUPTED_RUN, JOB_ALREADY_RUNNING, STOPPED_BY_QUIT } from '../../src/shared/backup-run';
 import type { BackupProblem, BackupProgress, RunStatus } from '../../src/shared/types';
 
 const handlers = vi.hoisted(() => new Map<string, (...args: unknown[]) => Promise<unknown>>());
@@ -22,7 +22,9 @@ vi.mock('electron', () => ({
 }));
 
 // robocopy stand-in: each run waits until finished by the test, or killed
-const robocopy = vi.hoisted(() => ({ runs: [] as { finish: (success: boolean) => void; kill: () => void }[] }));
+const robocopy = vi.hoisted(() => ({
+  runs: [] as { finish: (success: boolean) => void; kill: () => void; killed: boolean }[],
+}));
 vi.mock('../../src/main/services/robocopy', () => ({
   spawnRobocopy: () => {
     let resolve!: (result: object) => void;
@@ -31,9 +33,9 @@ vi.mock('../../src/main/services/robocopy', () => ({
       resolve({ exitCode: success ? 1 : 16, filesCopied: 1, bytesCopied: 10, success,
         errorMessage: success ? null : 'Robocopy exited with code 16', outputLog: '' });
     // Like a real robocopy killed on Windows: its exit code reads as success
-    const kill = () => finish(true);
-    robocopy.runs.push({ finish, kill });
-    return { process: { kill }, result };
+    const run = { finish, kill: () => { run.killed = true; finish(true); }, killed: false };
+    robocopy.runs.push(run);
+    return { process: { kill: run.kill }, result };
   },
 }));
 
@@ -306,6 +308,40 @@ describe('BackupService', () => {
     robocopy.runs[4].finish(true);
     await again;
     expect(runs.findByJobId(job.id)).toHaveLength(4);
+  });
+
+  it('stops robocopy when the app quits, records the run as stopped, and starts nothing more', async () => {
+    const service = new BackupService(db);
+    const job = createJob('Documents', [locA, locB]);
+    const execution = service.executeJob(job.id);
+    await vi.waitFor(() => expect(robocopy.runs).toHaveLength(1));
+
+    service.stopAll();
+    await execution;
+    expect(robocopy.runs[0].killed).toBe(true);
+    const [run] = runs.findByJobId(job.id);
+    expect(run.status).toBe('cancelled');
+    expect(run.errorMessage).toBe(STOPPED_BY_QUIT);
+    expect(runs.findRunning()).toEqual([]);
+
+    // Drive B was never started, and nothing runs after quitting
+    await service.executeJob(job.id);
+    expect(robocopy.runs).toHaveLength(1);
+    expect(runs.findByJobId(job.id)).toHaveLength(1);
+  });
+
+  it('marks runs a crash left running as failed, so they need attention', () => {
+    const job = createJob();
+    const stale = runs.create(job.id, locA).id;
+    const done = finishRun(job.id, locB, 'completed');
+    const service = new BackupService(db);
+
+    expect(service.failInterruptedRuns()).toBe(1);
+    expect(runs.findById(stale)).toMatchObject({ status: 'failed', errorMessage: INTERRUPTED_RUN });
+    expect(runs.findById(stale)!.completedAt).not.toBeNull();
+    expect(runs.findById(done)!.status).toBe('completed');
+    expect(runs.findProblems().map((p) => p.runId)).toEqual([stale]);
+    expect(service.failInterruptedRuns()).toBe(0);
   });
 
   it('frees the job when running it throws', async () => {

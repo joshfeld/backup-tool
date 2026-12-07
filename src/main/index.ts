@@ -51,6 +51,7 @@ app.on('second-instance', () => showWindow());
 let mainWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let scheduler: SchedulerService | null = null;
+let backups: BackupService | null = null;
 let settings: SettingsStore | null = null;
 let stopPruning: (() => void) | null = null;
 let updater: AppUpdater | null = null;
@@ -254,6 +255,10 @@ app.on('ready', () => {
   const db = getDatabase();
   settings = new SettingsStore(db);
   const backupService = new BackupService(db);
+  backups = backupService;
+  // Runs still "running" were cut off when the app last crashed or was ended
+  const interrupted = backupService.failInterruptedRuns();
+  if (interrupted) console.log(`Marked ${interrupted} interrupted backup run(s) as failed`);
   scheduler = new SchedulerService(db, backupService);
   updater = createUpdater(backupService, new StoredValue(db, 'lastUpdateCheck'));
   alerts = new FailureAlerts({
@@ -304,6 +309,7 @@ app.on('activate', () => showWindow());
 app.on('before-quit', () => {
   isQuitting = true;
   if (scheduler) scheduler.stopAll();
+  backups?.stopAll(); // Before the database closes: it records the stopped runs
   stopPruning?.();
   stopUpdateChecks?.();
   alerts?.stop();

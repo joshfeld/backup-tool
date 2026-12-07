@@ -54,6 +54,10 @@ A failure clears when the next backup of that job to that location succeeds. You
 
 **File jobs copy a single file** into the location's top folder. They never delete anything, but they overwrite a file with the same name there, and don't keep the old version.
 
+**Each job runs once at a time.** While a job is running, **Run Now** is turned off, and a scheduled run that comes due is skipped. Different jobs can run at the same time.
+
+**Quitting the app during a backup stops it**, and the run shows as stopped in the job's history. If the app crashes or is ended during a backup, the run shows as failed when the app next starts. Either way, the next run copies whatever was missed.
+
 ## Known limitations
 
 - **Scheduled backups only run while the app is running**, in a window or in the tray. Turn on **Start when you sign in to Windows** in Settings to keep it running.
