@@ -1,7 +1,7 @@
 import { spawn, ChildProcess } from 'child_process';
 import path from 'path';
 import { validateAbsolutePath } from '../utils/paths';
-import { MARKER_FILE } from '../../shared/destination';
+import { MARKER_FILE, KEPT_FILES_DIR } from '../../shared/destination';
 
 export interface RobocopyProgress {
   filesCopied: number;
@@ -46,6 +46,7 @@ export function buildRobocopyArgs(
       destPath,
       '/MIR',        // Mirror - incremental, only copies changes
       '/XF', MARKER_FILE, // Keep the job's folder marker; don't copy any from the source
+      '/XD', KEPT_FILES_DIR, // Keep files kept from earlier runs; don't copy such a folder from the source
       '/R:3',        // Retry 3 times
       '/W:5',        // Wait 5 seconds between retries
       '/NJH',        // No job header
@@ -71,6 +72,96 @@ export function buildRobocopyArgs(
     '/NP',
     '/BYTES',
   ];
+}
+
+/** A file in the backup that a mirror would delete, or replace with a different version. */
+export interface PlannedChange {
+  kind: 'deleted' | 'replaced';
+  /** The file in the backup */
+  path: string;
+  bytes: number;
+}
+
+export interface RobocopyPreview {
+  ok: boolean;
+  changes: PlannedChange[];
+  errorMessage: string | null;
+}
+
+/** Arguments for a preview (/L) of a folder mirror, listing files with full paths. */
+export function buildRobocopyPreviewArgs(sourcePath: string, destPath: string): string[] {
+  validatePathForExec(sourcePath);
+  validatePathForExec(destPath);
+  return [
+    sourcePath,
+    destPath,
+    '/MIR',
+    '/L',          // Only list what would happen
+    '/FP',         // Full paths
+    '/XF', MARKER_FILE,
+    '/XD', KEPT_FILES_DIR,
+    '/R:0',
+    '/W:0',
+    '/NJH',
+    '/NJS',
+    '/NDL',
+    '/NP',
+    '/BYTES',
+  ];
+}
+
+// Files the mirror would delete from the backup, and files it would overwrite
+const DELETED_CLASS = /^\*EXTRA File$/i;
+const REPLACED_CLASS = /^(Newer|Older|Changed|Tweaked)$/i;
+
+/**
+ * Reads a preview's lines, like "\t  *EXTRA File \t\t      25\tE:\Backups\Docs\old.txt"
+ * or "\t    Changed   \t\t      20\tC:\Docs\report.txt". Deleted files are listed at
+ * their place in the backup, replaced ones at their place in the source.
+ */
+export function parseRobocopyPreview(stdout: string, sourceRoot: string, destRoot: string): PlannedChange[] {
+  const changes: PlannedChange[] = [];
+  for (const line of stdout.split(/\r?\n/)) {
+    const fields = line.split('\t');
+    if (fields.length < 2) continue;
+    const listedPath = fields.pop()!;
+    const match = fields.join(' ').trim().match(/^(.+?)\s+(\d+)$/);
+    if (!match || !listedPath) continue;
+    const [, fileClass, size] = match;
+    const bytes = parseInt(size, 10);
+    if (DELETED_CLASS.test(fileClass)) {
+      changes.push({ kind: 'deleted', path: listedPath, bytes });
+    } else if (REPLACED_CLASS.test(fileClass)) {
+      const relative = path.win32.relative(sourceRoot, listedPath);
+      if (!relative || relative.startsWith('..') || path.win32.isAbsolute(relative)) continue;
+      changes.push({ kind: 'replaced', path: path.win32.join(destRoot, relative), bytes });
+    }
+  }
+  return changes;
+}
+
+/** Lists what mirroring sourcePath into destPath would delete or replace, without changing anything. */
+export function previewRobocopyMirror(
+  sourcePath: string,
+  destPath: string
+): { process: ChildProcess; result: Promise<RobocopyPreview> } {
+  const proc = spawn('robocopy', buildRobocopyPreviewArgs(sourcePath, destPath), { shell: false, windowsHide: true });
+  let stdout = '';
+  let stderr = '';
+  proc.stdout?.on('data', (data: Buffer) => { stdout += data.toString(); });
+  proc.stderr?.on('data', (data: Buffer) => { stderr += data.toString(); });
+  const result = new Promise<RobocopyPreview>((resolve) => {
+    proc.on('close', (code) => {
+      const exitCode = code ?? 1;
+      if (exitCode >= 8) {
+        resolve({ ok: false, changes: [], errorMessage: describeRobocopyError(stdout, stderr, exitCode) });
+      } else {
+        resolve({ ok: true, changes: parseRobocopyPreview(stdout, sourcePath, destPath), errorMessage: null });
+      }
+    });
+    proc.on('error', (err) => resolve({ ok: false, changes: [], errorMessage: err.message }));
+  });
+  return { process: proc, result };
 }
 
 /**

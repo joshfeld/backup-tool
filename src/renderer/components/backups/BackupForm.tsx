@@ -3,6 +3,7 @@ import * as Dialog from '@radix-ui/react-dialog';
 import { useBackupStore } from '../../stores/backup.store';
 import { FrequencyPicker } from '../scheduler/FrequencyPicker';
 import { getJobNameError, suggestJobName } from '../../../shared/job-name';
+import { DEFAULT_KEEP_REMOVED_DAYS, KEPT_FILES_DIR } from '../../../shared/destination';
 import type { BackupJob, BackupLocation, SourceType, FrequencyType, FrequencyValue } from '../../../shared/types';
 
 interface BackupFormProps {
@@ -22,6 +23,8 @@ export function BackupForm({ open, onOpenChange, editingJob, locations }: Backup
   const [frequencyType, setFrequencyType] = useState<FrequencyType>('manual');
   const [frequencyValue, setFrequencyValue] = useState<FrequencyValue | null>(null);
   const [selectedLocationIds, setSelectedLocationIds] = useState<string[]>([]);
+  const [keepRemoved, setKeepRemoved] = useState(true);
+  const [keepDays, setKeepDays] = useState(String(DEFAULT_KEEP_REMOVED_DAYS));
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -33,6 +36,8 @@ export function BackupForm({ open, onOpenChange, editingJob, locations }: Backup
       setFrequencyType(editingJob.frequencyType);
       setFrequencyValue(editingJob.frequencyValue);
       setSelectedLocationIds(editingJob.locationIds);
+      setKeepRemoved(editingJob.keepRemovedDays > 0);
+      setKeepDays(String(editingJob.keepRemovedDays > 0 ? editingJob.keepRemovedDays : DEFAULT_KEEP_REMOVED_DAYS));
     } else {
       setName('');
       setSourcePath('');
@@ -40,6 +45,8 @@ export function BackupForm({ open, onOpenChange, editingJob, locations }: Backup
       setFrequencyType('manual');
       setFrequencyValue(null);
       setSelectedLocationIds([]);
+      setKeepRemoved(true);
+      setKeepDays(String(DEFAULT_KEEP_REMOVED_DAYS));
     }
     setError(null);
   }, [editingJob, open]);
@@ -77,6 +84,13 @@ export function BackupForm({ open, onOpenChange, editingJob, locations }: Backup
     if (nameError) { setError(nameError); return; }
     if (!sourcePath.trim()) { setError('Source path is required'); return; }
     if (selectedLocationIds.length === 0) { setError('Select at least one backup location'); return; }
+    const days = Number(keepDays);
+    if (sourceType === 'folder' && keepRemoved && !(Number.isInteger(days) && days >= 1 && days <= 3650)) {
+      setError('Keep removed files for 1 to 3650 days');
+      return;
+    }
+    // File jobs never delete anything, so they keep the default
+    const keepRemovedDays = sourceType === 'folder' ? (keepRemoved ? days : 0) : undefined;
 
     setSubmitting(true);
     try {
@@ -86,6 +100,7 @@ export function BackupForm({ open, onOpenChange, editingJob, locations }: Backup
           frequencyType,
           frequencyValue,
           locationIds: selectedLocationIds,
+          keepRemovedDays,
         });
       } else {
         await createJob({
@@ -95,6 +110,7 @@ export function BackupForm({ open, onOpenChange, editingJob, locations }: Backup
           frequencyType,
           frequencyValue,
           locationIds: selectedLocationIds,
+          keepRemovedDays,
         });
       }
       onOpenChange(false);
@@ -116,7 +132,8 @@ export function BackupForm({ open, onOpenChange, editingJob, locations }: Backup
             {isEditing ? 'Edit Backup Job' : 'Create Backup Job'}
           </Dialog.Title>
 
-          <form onSubmit={handleSubmit} className="mt-4 space-y-5">
+          {/* noValidate: handleSubmit checks everything and explains problems in the form */}
+          <form onSubmit={handleSubmit} noValidate className="mt-4 space-y-5">
             {/* Name */}
             <div>
               <label htmlFor="job-name" className="block text-sm font-medium text-gray-700">Name</label>
@@ -219,6 +236,44 @@ export function BackupForm({ open, onOpenChange, editingJob, locations }: Backup
               onFrequencyTypeChange={setFrequencyType}
               onFrequencyValueChange={setFrequencyValue}
             />
+
+            {/* Deletion protection, for folder jobs, whose mirror deletes and replaces files */}
+            {sourceType === 'folder' && (
+              <div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <input
+                    id="keep-removed"
+                    type="checkbox"
+                    checked={keepRemoved}
+                    onChange={(e) => setKeepRemoved(e.target.checked)}
+                    className="rounded border-gray-300"
+                  />
+                  <label htmlFor="keep-removed" className="text-sm font-medium text-gray-700">
+                    Keep files this backup deletes or replaces
+                  </label>
+                  {keepRemoved && (
+                    <>
+                      <label htmlFor="keep-days" className="text-sm text-gray-700">for</label>
+                      <input
+                        id="keep-days"
+                        type="number"
+                        min={1}
+                        max={3650}
+                        value={keepDays}
+                        onChange={(e) => setKeepDays(e.target.value)}
+                        className="w-20 px-2 py-1 border border-gray-300 rounded-md text-sm"
+                      />
+                      <span className="text-sm text-gray-700">days</span>
+                    </>
+                  )}
+                </div>
+                <p className="mt-1 text-xs text-gray-400">
+                  {keepRemoved
+                    ? `When files are deleted or changed in the source, their old copies in the backup are moved to a ${KEPT_FILES_DIR} folder inside it instead of being lost, so you can get them back. They use extra space until they're deleted.`
+                    : 'Files deleted from the source are deleted from the backup, and changed files are overwritten, on the next run.'}
+                </p>
+              </div>
+            )}
 
             {error && (
               <p className="text-sm text-red-600">{error}</p>

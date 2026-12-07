@@ -30,6 +30,8 @@ export interface BackupJob {
   lastRunAt: string | null;
   nextRunAt: string | null;
   locationIds: string[];
+  /** Days a folder job keeps files its mirror would delete or replace; 0 keeps none */
+  keepRemovedDays: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -78,6 +80,8 @@ export interface CreateBackupJobDto {
   frequencyType: FrequencyType;
   frequencyValue: FrequencyValue | null;
   locationIds: string[];
+  /** Defaults to DEFAULT_KEEP_REMOVED_DAYS */
+  keepRemovedDays?: number;
 }
 
 export interface UpdateBackupJobDto {
@@ -86,6 +90,7 @@ export interface UpdateBackupJobDto {
   frequencyValue?: FrequencyValue | null;
   locationIds?: string[];
   isActive?: boolean;
+  keepRemovedDays?: number;
 }
 
 export interface BackupProgress {

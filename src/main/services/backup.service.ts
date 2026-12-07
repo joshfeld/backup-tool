@@ -2,7 +2,8 @@ import { BrowserWindow } from 'electron';
 import { BackupJobRepository } from '../database/repositories/backup-job.repo';
 import { BackupRunRepository } from '../database/repositories/backup-run.repo';
 import { LocationRepository } from '../database/repositories/location.repo';
-import { spawnRobocopy } from './robocopy';
+import { previewRobocopyMirror, spawnRobocopy } from './robocopy';
+import { describeKeeping, keepFiles, pruneKeptFiles } from './kept-files';
 import { claimJobFolder, getDestinationPath } from './job-folder';
 import { IPC } from '../../shared/ipc-channels';
 import { getJobNameError } from '../../shared/job-name';
@@ -69,6 +70,29 @@ export class BackupService extends EventEmitter {
         }
         this.runRepo.setDestPath(run.id, destPath);
 
+        // Move aside what the mirror would delete or overwrite, so it can be got back
+        let keepingLog = '';
+        if (job.sourceType === 'folder' && job.keepRemovedDays > 0) {
+          const preview = previewRobocopyMirror(job.sourcePath, destPath);
+          this.activeProcesses.set(run.id, preview.process);
+          const plan = await preview.result;
+          this.activeProcesses.delete(run.id);
+          if (this.cancelledRuns.delete(run.id)) continue;
+          if (!plan.ok) throw new Error(plan.errorMessage ?? 'Could not check what the backup would change');
+
+          const kept = keepFiles(destPath, plan.changes, new Date());
+          if (kept.failures.length > 0) {
+            const [first] = kept.failures;
+            const count = kept.failures.length === 1 ? '1 file' : `${kept.failures.length} files`;
+            throw new Error(
+              `Nothing was copied, because ${count} the backup would have deleted or replaced couldn't be kept. ` +
+              `${first.path}: ${first.error}`
+            );
+          }
+          const pruned = pruneKeptFiles(destPath, job.keepRemovedDays, new Date());
+          keepingLog = describeKeeping(kept, pruned, job.keepRemovedDays);
+        }
+
         const { process: proc, result } = spawnRobocopy(
           job.sourcePath,
           destPath,
@@ -97,6 +121,8 @@ export class BackupService extends EventEmitter {
 
         // A stopped robocopy can still look successful; cancelRun has recorded the outcome
         if (this.cancelledRuns.delete(run.id)) continue;
+
+        if (keepingLog) robocopyResult.outputLog = `${keepingLog}\n\n${robocopyResult.outputLog}`.trim();
 
         if (robocopyResult.success) {
           this.runRepo.updateProgress(run.id, robocopyResult.filesCopied, robocopyResult.bytesCopied);

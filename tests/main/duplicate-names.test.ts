@@ -19,7 +19,14 @@ vi.mock('electron', () => ({
   BrowserWindow: { getAllWindows: () => [] },
 }));
 // Nothing is ever copied or deleted by these tests
-vi.mock('../../src/main/services/robocopy', () => ({ spawnRobocopy: vi.fn() }));
+vi.mock('../../src/main/services/robocopy', () => ({
+  spawnRobocopy: vi.fn(),
+  // Nothing in the backup to delete or replace
+  previewRobocopyMirror: () => ({
+    process: { kill: () => {} },
+    result: Promise.resolve({ ok: true, changes: [], errorMessage: null }),
+  }),
+}));
 
 let db: Database.Database;
 let jobRepo: BackupJobRepository;

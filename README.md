@@ -9,6 +9,7 @@ A Windows desktop app that backs up files and folders to local or network drives
 - **Incremental copying**: `robocopy` copies only new or changed files
 - **Scheduling**: run jobs manually, every few hours, daily, weekly, monthly, or with a custom cron expression. Jobs missed while the app was closed run when it next starts
 - **Live progress and run history**: file and byte counts, the full `robocopy` log, and the destination of every run
+- **Deletion protection**: files a folder backup deletes or overwrites are kept for 30 days (adjustable per job), so mistakes and ransomware don't spread to the backup
 - **Failure alerts**: a Windows notification when a backup fails, and failed backups listed on the dashboard until they next succeed
 - **System tray**: closing the window keeps the app running in the tray, so scheduled backups still happen
 - **Start when you sign in**: optionally start the installed app in the tray when you sign in to Windows
@@ -17,12 +18,20 @@ A Windows desktop app that backs up files and folders to local or network drives
 
 ## How backups work
 
-**Folder jobs mirror the source.** A folder job copies into `<location>\<job name>` and makes that folder an exact copy of the source, using `robocopy /MIR`. Files you delete from the source are deleted from the backup on the next run. It is a mirror, not a versioned history.
+**Folder jobs mirror the source.** A folder job copies into `<location>\<job name>` and makes that folder an exact copy of the source, using `robocopy /MIR`. Files you delete from the source are deleted from the backup on the next run, and changed files are overwritten.
+
+**Deleted and replaced files are kept for 30 days by default**, so a file deleted by mistake, or changed by mistake or by ransomware, can be got back:
+
+- Before each run, the job checks what the mirror would delete or overwrite in the backup. It moves those files to `.backup-tool-removed\<date and time>` inside the job's folder, keeping their place in the folder, and then mirrors.
+- To get a file back, open the job, select a run, choose **Open folder**, then look in `.backup-tool-removed`.
+- Kept files are deleted once they're older than the number of days set for the job. Change it, or turn keeping off, in the job's settings. Turning it off leaves files already kept where they are.
+- If a file can't be moved aside, the run copies nothing and fails, so nothing is lost.
+- Kept files take up space on the backup drive until they're deleted. Each run also checks the backup twice, so large folders take a little longer.
 
 To keep a mirror from deleting anything it shouldn't, each folder job only ever writes into a folder it created itself:
 
 - On its first run, a job creates its folder and marks it with a small `.backup-tool-job` file. Don't delete that file; without it the job stops backing up there until you confirm the folder again.
-- A job refuses to run into a folder that already exists and wasn't created by it. If that folder really is meant for the job, open the refused run in the job's run history and choose **Use this folder**. You'll be warned that anything else in it will be deleted on each run.
+- A job refuses to run into a folder that already exists and wasn't created by it. If that folder really is meant for the job, open the refused run in the job's run history and choose **Use this folder**. You'll be warned that anything else in it will be removed on the next run. It's kept in `.backup-tool-removed` if the job keeps deleted files.
 - A job never runs into another job's folder, or into a folder that is or contains another backup location.
 - Job names must be valid, unique Windows folder names. Renaming a job starts a new folder, and the old one is left where it is.
 
@@ -35,7 +44,7 @@ To keep a mirror from deleting anything it shouldn't, each folder job only ever 
 
 A failure clears when the next backup of that job to that location succeeds. You can also choose **Dismiss** to hide it until a backup fails again. Failures of paused jobs, or at turned-off locations, aren't listed.
 
-**File jobs copy a single file** into the location's top folder. They never delete anything, but they overwrite a file with the same name there.
+**File jobs copy a single file** into the location's top folder. They never delete anything, but they overwrite a file with the same name there, and don't keep the old version.
 
 ## Known limitations
 
