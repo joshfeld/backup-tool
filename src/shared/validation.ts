@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { getJobNameError } from './job-name';
 
 const absolutePathRegex = /^[a-zA-Z]:\\|^\\\\[^\\]|^\//;
 
@@ -32,8 +33,14 @@ const frequencyValueSchema = z.object({
   expression: z.string().max(100).optional(),
 }).nullable();
 
+// Trim first, so the checks see the name that will be stored
+const jobName = z.string().trim().max(255).superRefine((value, ctx) => {
+  const message = getJobNameError(value);
+  if (message) ctx.addIssue({ code: 'custom', message });
+});
+
 export const CreateBackupJobSchema = z.object({
-  name: z.string().min(1).max(255).trim(),
+  name: jobName,
   sourcePath: safePath,
   sourceType: z.enum(['folder', 'file']),
   frequencyType: z.enum(['manual', 'interval', 'daily', 'weekly', 'monthly', 'cron']),
@@ -42,7 +49,7 @@ export const CreateBackupJobSchema = z.object({
 });
 
 export const UpdateBackupJobSchema = z.object({
-  name: z.string().min(1).max(255).trim().optional(),
+  name: jobName.optional(),
   frequencyType: z.enum(['manual', 'interval', 'daily', 'weekly', 'monthly', 'cron']).optional(),
   frequencyValue: frequencyValueSchema.optional(),
   locationIds: z.array(z.string().uuid()).min(1).optional(),

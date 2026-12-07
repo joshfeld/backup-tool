@@ -27,6 +27,12 @@ export class BackupJobRepository {
     return rows.map((row) => this.hydrate(row));
   }
 
+  /** Other jobs with the same name, ignoring case as Windows folder names do. */
+  findOthersWithName(name: string, excludeId?: string): BackupJob[] {
+    const key = name.trim().toUpperCase();
+    return this.findAll().filter((job) => job.id !== excludeId && job.name.toUpperCase() === key);
+  }
+
   create(dto: CreateBackupJobDto): BackupJob {
     const id = uuidv4();
     const now = new Date().toISOString();

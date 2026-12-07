@@ -5,6 +5,7 @@ import { BackupRunRepository } from '../database/repositories/backup-run.repo';
 import { LocationRepository } from '../database/repositories/location.repo';
 import { spawnRobocopy } from './robocopy';
 import { IPC } from '../../shared/ipc-channels';
+import { getJobNameError } from '../../shared/job-name';
 import type { BackupProgress } from '../../shared/types';
 import type Database from 'better-sqlite3';
 import type { ChildProcess } from 'child_process';
@@ -37,6 +38,20 @@ export class BackupService {
       const run = this.runRepo.create(job.id, locationId);
 
       try {
+        // Jobs saved before names were validated could mirror outside their own folder
+        const nameError = job.sourceType === 'folder' ? getJobNameError(job.name) : null;
+        if (nameError) {
+          throw new Error(`Not run: unsafe job name. ${nameError}. Rename the job.`);
+        }
+
+        // Two folder jobs with one name would mirror into the same folder and delete each other's files
+        const sharesFolder = job.sourceType === 'folder' && this.jobRepo
+          .findOthersWithName(job.name, job.id)
+          .some((other) => other.sourceType === 'folder' && other.locationIds.includes(locationId));
+        if (sharesFolder) {
+          throw new Error('Not run: another job with the same name backs up to this location. Rename one of them.');
+        }
+
         const { process: proc, result } = spawnRobocopy(
           job.sourcePath,
           destPath,

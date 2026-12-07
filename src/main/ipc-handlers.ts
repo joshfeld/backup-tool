@@ -18,6 +18,8 @@ import type { AppSettings } from '../shared/types';
 import type Database from 'better-sqlite3';
 import fs from 'fs';
 
+const DUPLICATE_NAME_ERROR = 'Another backup job already has this name';
+
 let defaultSettings: AppSettings = {
   closeToTray: true,
   startOnBoot: false,
@@ -111,6 +113,11 @@ export function registerIpcHandlers(db: Database.Database): void {
   ipcMain.handle(IPC.BACKUP_CREATE, async (_event, dto: unknown) => {
     const parsed = CreateBackupJobSchema.parse(dto);
 
+    // Folder jobs back up to <location>\<job name>, so a shared name means a shared folder
+    if (jobRepo.findOthersWithName(parsed.name).length > 0) {
+      throw new Error(DUPLICATE_NAME_ERROR);
+    }
+
     if (!validateAbsolutePath(parsed.sourcePath)) {
       throw new Error('Invalid source path: must be absolute without parent traversal');
     }
@@ -132,6 +139,10 @@ export function registerIpcHandlers(db: Database.Database): void {
   ipcMain.handle(IPC.BACKUP_UPDATE, async (_event, id: unknown, dto: unknown) => {
     const validId = UuidSchema.parse(id);
     const parsed = UpdateBackupJobSchema.parse(dto);
+
+    if (parsed.name && jobRepo.findOthersWithName(parsed.name, validId).length > 0) {
+      throw new Error(DUPLICATE_NAME_ERROR);
+    }
 
     if (parsed.locationIds) {
       for (const locId of parsed.locationIds) {

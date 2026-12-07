@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { useBackupStore } from '../../stores/backup.store';
 import { FrequencyPicker } from '../scheduler/FrequencyPicker';
+import { getJobNameError, suggestJobName } from '../../../shared/job-name';
 import type { BackupJob, BackupLocation, SourceType, FrequencyType, FrequencyValue } from '../../../shared/types';
 
 interface BackupFormProps {
@@ -48,8 +49,7 @@ export function BackupForm({ open, onOpenChange, editingJob, locations }: Backup
     if (selected) {
       setSourcePath(selected);
       if (!name) {
-        const parts = selected.replace(/\\/g, '/').split('/');
-        setName(parts[parts.length - 1] || parts[parts.length - 2] || 'Backup');
+        setName(suggestJobName(selected));
       }
     }
   };
@@ -73,7 +73,8 @@ export function BackupForm({ open, onOpenChange, editingJob, locations }: Backup
     e.preventDefault();
     setError(null);
 
-    if (!name.trim()) { setError('Name is required'); return; }
+    const nameError = getJobNameError(name.trim());
+    if (nameError) { setError(nameError); return; }
     if (!sourcePath.trim()) { setError('Source path is required'); return; }
     if (selectedLocationIds.length === 0) { setError('Select at least one backup location'); return; }
 
