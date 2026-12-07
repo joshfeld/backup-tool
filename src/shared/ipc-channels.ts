@@ -20,6 +20,12 @@ export const IPC = {
   RUN_HISTORY: 'run:history',
   RUN_GET: 'run:get',
   RUN_PROGRESS: 'run:progress',
+  RUN_PROBLEMS: 'run:problems',
+  RUN_DISMISS: 'run:dismiss',
+  PROBLEMS_CHANGED: 'run:problems-changed',
+
+  // Sent by the main process, e.g. when a failure notification is clicked
+  OPEN_JOB: 'ui:open-job',
 
   // Source selection
   SOURCE_BROWSE: 'source:browse',

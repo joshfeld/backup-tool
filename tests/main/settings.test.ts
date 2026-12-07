@@ -44,7 +44,7 @@ describe('SettingsStore', () => {
   it('keeps changes across restarts', () => {
     new SettingsStore(db).update({ closeToTray: false, logRetentionDays: 90, autoUpdate: false });
     expect(new SettingsStore(db).get()).toEqual({
-      closeToTray: false, startOnBoot: false, logRetentionDays: 90, autoUpdate: false,
+      closeToTray: false, startOnBoot: false, logRetentionDays: 90, autoUpdate: false, notifyOnFailure: true,
     });
   });
 

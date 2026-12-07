@@ -20,6 +20,7 @@ import { getJobNameError } from '../shared/job-name';
 import { SettingsStore } from './settings';
 import { setStartOnBoot } from './login-item';
 import { AppUpdater, NOT_READY_ERROR } from './updater';
+import { FailureAlerts } from './failure-alerts';
 import type { UpdateStatus } from '../shared/types';
 import type Database from 'better-sqlite3';
 import fs from 'fs';
@@ -34,6 +35,8 @@ export interface IpcServices {
   scheduler?: SchedulerService;
   /** Left out in development and tests, where updates are unsupported */
   updater?: AppUpdater;
+  /** Told when saved jobs or locations change what needs attention */
+  alerts?: FailureAlerts;
 }
 
 export function registerIpcHandlers(db: Database.Database, services: IpcServices = {}): void {
@@ -42,7 +45,7 @@ export function registerIpcHandlers(db: Database.Database, services: IpcServices
   const runRepo = new BackupRunRepository(db);
   const settings = services.settings ?? new SettingsStore(db);
   const backupService = services.backupService ?? new BackupService(db);
-  const { scheduler, updater } = services;
+  const { scheduler, updater, alerts } = services;
 
   // --- Locations ---
 
@@ -83,6 +86,7 @@ export function registerIpcHandlers(db: Database.Database, services: IpcServices
 
     const result = locationRepo.update(validId, parsed);
     if (!result) throw new Error('Location not found');
+    alerts?.refresh(); // Failures at a turned-off location no longer need attention
     return result;
   });
 
@@ -91,6 +95,7 @@ export function registerIpcHandlers(db: Database.Database, services: IpcServices
     if (!locationRepo.delete(validId)) {
       throw new Error('Location not found');
     }
+    alerts?.refresh();
   });
 
   ipcMain.handle(IPC.LOCATION_BROWSE, async () => {
@@ -174,6 +179,7 @@ export function registerIpcHandlers(db: Database.Database, services: IpcServices
     const result = jobRepo.update(validId, parsed);
     if (!result) throw new Error('Backup job not found');
     scheduler?.syncJob(result);
+    alerts?.refresh(); // Pausing a job or removing a location changes what needs attention
     return jobRepo.findById(validId);
   });
 
@@ -183,6 +189,7 @@ export function registerIpcHandlers(db: Database.Database, services: IpcServices
       throw new Error('Backup job not found');
     }
     scheduler?.unscheduleJob(validId);
+    alerts?.refresh();
   });
 
   ipcMain.handle(IPC.BACKUP_RUN_NOW, async (_event, id: unknown) => {
@@ -268,6 +275,16 @@ export function registerIpcHandlers(db: Database.Database, services: IpcServices
     const updated = settings.update(parsed);
     if (parsed.startOnBoot !== undefined) setStartOnBoot(updated.startOnBoot);
     return updated;
+  });
+
+  // --- Backups that need attention ---
+
+  ipcMain.handle(IPC.RUN_PROBLEMS, async () => alerts?.getProblems() ?? runRepo.findProblems());
+
+  ipcMain.handle(IPC.RUN_DISMISS, async (_event, runId: unknown) => {
+    const validId = UuidSchema.parse(runId);
+    const dismissed = alerts ? alerts.dismiss(validId) : runRepo.dismiss(validId);
+    if (!dismissed) throw new Error('Failed backup run not found');
   });
 
   // --- App updates ---

@@ -1,5 +1,10 @@
 import { describe, it, expect } from 'vitest';
-import { buildRobocopyArgs, validatePathForExec } from '../../src/main/services/robocopy';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import {
+  buildRobocopyArgs, describeRobocopyError, spawnRobocopy, validatePathForExec,
+} from '../../src/main/services/robocopy';
 
 describe('Robocopy', () => {
   describe('validatePathForExec', () => {
@@ -98,6 +103,47 @@ describe('Robocopy', () => {
 
     it('throws on injection attempt in dest', () => {
       expect(() => buildRobocopyArgs('C:\\Source', 'E:\\Dest & del *', 'folder')).toThrow();
+    });
+  });
+
+  describe('describeRobocopyError', () => {
+    it("uses robocopy's error line and Windows' reason", () => {
+      const stdout = '\r\n2026/12/07 10:28:02 ERROR 2 (0x00000002) Accessing Source Directory C:\\Data\\\r\n' +
+        'The system cannot find the file specified.\r\n';
+      expect(describeRobocopyError(stdout, '', 16)).toBe(
+        'Accessing Source Directory C:\\Data\\: The system cannot find the file specified.'
+      );
+    });
+
+    it('keeps the first error when robocopy retried', () => {
+      const stdout = [
+        '2026/12/07 10:28:02 ERROR 53 (0x00000035) Accessing Destination Directory \\\\nas\\backups\\',
+        'The network path was not found.',
+        'Waiting 5 seconds... Retrying...',
+        '2026/12/07 10:28:07 ERROR 53 (0x00000035) Accessing Destination Directory \\\\nas\\backups\\',
+        'ERROR: RETRY LIMIT EXCEEDED.',
+      ].join('\n');
+      expect(describeRobocopyError(stdout, '', 16)).toBe(
+        'Accessing Destination Directory \\\\nas\\backups\\: The network path was not found.'
+      );
+    });
+
+    it('falls back to its error output, then to what the exit code means', () => {
+      expect(describeRobocopyError('', 'Invalid parameter\n', 16)).toBe('Invalid parameter');
+      expect(describeRobocopyError('', '', 16)).toBe("Robocopy couldn't copy anything (exit code 16)");
+      expect(describeRobocopyError('', '', 8)).toBe("Some files couldn't be copied (exit code 8)");
+    });
+
+    it('explains a real robocopy run from a missing folder', async () => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'robocopy-'));
+      try {
+        const { result } = spawnRobocopy(path.join(dir, 'missing'), path.join(dir, 'dest'), 'folder');
+        const { success, errorMessage } = await result;
+        expect(success).toBe(false);
+        expect(errorMessage).toMatch(/^Accessing Source Directory .*missing\\: .+/);
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
     });
   });
 });

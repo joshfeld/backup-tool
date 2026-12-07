@@ -9,6 +9,7 @@ import type {
   BackupJob,
   BackupRun,
   BackupProgress,
+  BackupProblem,
   AppSettings,
   SourceType,
   UpdateStatus,
@@ -55,6 +56,27 @@ const electronAPI = {
       ipcRenderer.on(IPC.RUN_PROGRESS, handler);
       return () => {
         ipcRenderer.removeListener(IPC.RUN_PROGRESS, handler);
+      };
+    },
+    problems: (): Promise<BackupProblem[]> =>
+      ipcRenderer.invoke(IPC.RUN_PROBLEMS),
+    dismiss: (runId: string): Promise<void> =>
+      ipcRenderer.invoke(IPC.RUN_DISMISS, runId),
+    onProblemsChanged: (callback: (problems: BackupProblem[]) => void): (() => void) => {
+      const handler = (_event: Electron.IpcRendererEvent, problems: BackupProblem[]) => callback(problems);
+      ipcRenderer.on(IPC.PROBLEMS_CHANGED, handler);
+      return () => {
+        ipcRenderer.removeListener(IPC.PROBLEMS_CHANGED, handler);
+      };
+    },
+  },
+  ui: {
+    /** Called with a job's ID to open its page, or null to open the dashboard */
+    onOpenJob: (callback: (jobId: string | null) => void): (() => void) => {
+      const handler = (_event: Electron.IpcRendererEvent, jobId: string | null) => callback(jobId);
+      ipcRenderer.on(IPC.OPEN_JOB, handler);
+      return () => {
+        ipcRenderer.removeListener(IPC.OPEN_JOB, handler);
       };
     },
   },

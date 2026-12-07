@@ -1,6 +1,6 @@
 import Database from 'better-sqlite3';
 import { v4 as uuidv4 } from 'uuid';
-import type { BackupRun, RunStatus } from '../../../shared/types';
+import type { BackupProblem, BackupRun, RunStatus } from '../../../shared/types';
 
 export class BackupRunRepository {
   constructor(private db: Database.Database) {}
@@ -76,6 +76,47 @@ export class BackupRunRepository {
     return row.legacy > 0 && row.marked === 0;
   }
 
+  /**
+   * Backups that need attention: active jobs whose latest finished run to one of
+   * their active locations failed, and that haven't been dismissed. A later
+   * successful run clears a failure; cancelled runs leave things as they were.
+   */
+  findProblems(): BackupProblem[] {
+    const rows = this.db.prepare(
+      `SELECT r.id, r.job_id, r.location_id, r.started_at, r.error_message,
+              j.name AS job_name, l.name AS location_name
+       FROM backup_runs r
+       JOIN backup_jobs j ON j.id = r.job_id AND j.is_active = 1
+       JOIN backup_job_locations jl ON jl.job_id = r.job_id AND jl.location_id = r.location_id
+       JOIN locations l ON l.id = r.location_id AND l.is_active = 1
+       WHERE r.status = 'failed' AND r.dismissed_at IS NULL
+         AND r.id = (
+           SELECT r2.id FROM backup_runs r2
+           WHERE r2.job_id = r.job_id AND r2.location_id = r.location_id
+             AND r2.status IN ('completed', 'failed')
+           ORDER BY r2.started_at DESC, r2.rowid DESC LIMIT 1
+         )
+       ORDER BY r.started_at DESC`
+    ).all() as any[];
+    return rows.map((row) => ({
+      runId: row.id,
+      jobId: row.job_id,
+      jobName: row.job_name,
+      locationId: row.location_id,
+      locationName: row.location_name,
+      failedAt: row.started_at,
+      message: summarizeError(row.error_message),
+    }));
+  }
+
+  /** Stops a failed run from needing attention. Returns false if there's no such failed run. */
+  dismiss(id: string): boolean {
+    const result = this.db.prepare(
+      "UPDATE backup_runs SET dismissed_at = ? WHERE id = ? AND status = 'failed'"
+    ).run(new Date().toISOString(), id);
+    return result.changes > 0;
+  }
+
   deleteOlderThan(days: number): number {
     const cutoff = new Date();
     cutoff.setDate(cutoff.getDate() - days);
@@ -100,4 +141,13 @@ export class BackupRunRepository {
       destPath: row.dest_path ?? null,
     };
   }
+}
+
+const MAX_MESSAGE_LENGTH = 300;
+
+/** The first line of an error, short enough for a notification or a list. */
+export function summarizeError(error: string | null): string {
+  const line = (error ?? '').split(/\r?\n/).map((l) => l.trim()).find(Boolean);
+  if (!line) return 'The backup failed.';
+  return line.length > MAX_MESSAGE_LENGTH ? `${line.slice(0, MAX_MESSAGE_LENGTH - 3)}...` : line;
 }

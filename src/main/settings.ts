@@ -7,6 +7,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   startOnBoot: false,
   logRetentionDays: 30,
   autoUpdate: true,
+  notifyOnFailure: true,
 };
 
 /**

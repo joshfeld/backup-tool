@@ -3,6 +3,8 @@ import { useBackupStore } from '../../stores/backup.store';
 import { Header } from '../layout/Header';
 import { FREQUENCY_LABELS } from '../../lib/constants';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { ProblemList } from '../shared/ProblemList';
+import { useProblemStore } from '../../stores/problem.store';
 import { FOLDER_NOT_CLAIMED } from '../../../shared/destination';
 import type { BackupJob, BackupLocation, BackupProgress, BackupRun } from '../../../shared/types';
 
@@ -17,6 +19,8 @@ interface BackupDetailProps {
 export function BackupDetail({ job, locations, onBack, onEdit, onDelete }: BackupDetailProps) {
   const { runs, fetchRunHistory, runNow, handleProgress } = useBackupStore();
   const jobRuns = runs[job.id] || [];
+  const problems = useProblemStore((state) => state.problems);
+  const jobProblems = problems.filter((p) => p.jobId === job.id);
   const targetLocations = locations.filter((l) => job.locationIds.includes(l.id));
   const [expandedRunId, setExpandedRunId] = useState<string | null>(null);
   const [runDetail, setRunDetail] = useState<BackupRun | null>(null);
@@ -52,7 +56,7 @@ export function BackupDetail({ job, locations, onBack, onEdit, onDelete }: Backu
         handleProgress(progress);
       }
       // Re-fetch from DB when a run completes/fails to get accurate final state
-      if (progress.jobId === job.id && (progress.status === 'completed' || progress.status === 'failed')) {
+      if (progress.jobId === job.id && progress.status !== 'running') {
         fetchRunHistory(job.id);
       }
     });
@@ -112,6 +116,12 @@ export function BackupDetail({ job, locations, onBack, onEdit, onDelete }: Backu
           </div>
         }
       />
+
+      {jobProblems.length > 0 && (
+        <div className="mb-6">
+          <ProblemList problems={jobProblems} />
+        </div>
+      )}
 
       {/* Job Info */}
       <div className="bg-white rounded-lg border border-gray-200 p-5 shadow-sm mb-6">

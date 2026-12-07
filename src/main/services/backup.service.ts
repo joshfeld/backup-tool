@@ -9,14 +9,22 @@ import { getJobNameError } from '../../shared/job-name';
 import type { BackupProgress } from '../../shared/types';
 import type Database from 'better-sqlite3';
 import type { ChildProcess } from 'child_process';
+import { EventEmitter } from 'events';
 
-export class BackupService {
+/**
+ * Runs backup jobs. Emits 'run-finished' with the final BackupProgress of each run
+ * that completes, fails or is cancelled.
+ */
+export class BackupService extends EventEmitter {
   private jobRepo: BackupJobRepository;
   private runRepo: BackupRunRepository;
   private locRepo: LocationRepository;
   private activeProcesses = new Map<string, ChildProcess>();
+  /** Runs stopped with cancelRun, whose robocopy result must not overwrite "cancelled" */
+  private cancelledRuns = new Set<string>();
 
   constructor(db: Database.Database) {
+    super();
     this.jobRepo = new BackupJobRepository(db);
     this.runRepo = new BackupRunRepository(db);
     this.locRepo = new LocationRepository(db);
@@ -87,6 +95,9 @@ export class BackupService {
         const robocopyResult = await result;
         this.activeProcesses.delete(run.id);
 
+        // A stopped robocopy can still look successful; cancelRun has recorded the outcome
+        if (this.cancelledRuns.delete(run.id)) continue;
+
         if (robocopyResult.success) {
           this.runRepo.updateProgress(run.id, robocopyResult.filesCopied, robocopyResult.bytesCopied);
           this.runRepo.complete(run.id, 'completed', undefined, robocopyResult.outputLog);
@@ -138,9 +149,22 @@ export class BackupService {
   cancelRun(runId: string): boolean {
     const proc = this.activeProcesses.get(runId);
     if (proc) {
+      this.cancelledRuns.add(runId);
       proc.kill();
       this.activeProcesses.delete(runId);
       this.runRepo.complete(runId, 'cancelled');
+      const run = this.runRepo.findById(runId);
+      if (run) {
+        this.sendProgress({
+          runId,
+          jobId: run.jobId,
+          locationId: run.locationId,
+          filesCopied: run.filesCopied,
+          bytesCopied: run.bytesCopied,
+          currentFile: '',
+          status: 'cancelled',
+        });
+      }
       return true;
     }
     return false;
@@ -151,5 +175,6 @@ export class BackupService {
     for (const win of windows) {
       win.webContents.send(IPC.RUN_PROGRESS, progress);
     }
+    if (progress.status !== 'running') this.emit('run-finished', progress);
   }
 }

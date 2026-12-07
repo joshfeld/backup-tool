@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useBackupStore } from '../../stores/backup.store';
 import { useLocationStore } from '../../stores/location.store';
+import { useUIStore } from '../../stores/ui.store';
+import { useProblemStore } from '../../stores/problem.store';
 import { BackupCard } from './BackupCard';
 import { BackupForm } from './BackupForm';
 import { BackupDetail } from './BackupDetail';
@@ -17,10 +19,25 @@ export function BackupList() {
   const [viewingJob, setViewingJob] = useState<BackupJob | null>(null);
   const [deleteId, setDeleteId] = useState<string | null>(null);
 
+  const { pendingJobId, clearPendingJob } = useUIStore();
+  const problems = useProblemStore((state) => state.problems);
+
   useEffect(() => {
     fetchJobs();
     fetchLocations();
   }, [fetchJobs, fetchLocations]);
+
+  // Opened for a particular job, e.g. from a failure notification or the dashboard
+  useEffect(() => {
+    if (!pendingJobId) return;
+    const job = jobs.find((j) => j.id === pendingJobId);
+    if (job) {
+      setViewingJob(job);
+      clearPendingJob();
+    } else if (!loading && jobs.length > 0) {
+      clearPendingJob(); // Deleted since
+    }
+  }, [pendingJobId, jobs, loading, clearPendingJob]);
 
   const handleEdit = (job: BackupJob) => {
     setEditingJob(job);
@@ -96,6 +113,7 @@ export function BackupList() {
               key={job.id}
               job={job}
               locations={locations}
+              failed={problems.some((p) => p.jobId === job.id)}
               onClick={() => setViewingJob(job)}
               onEdit={() => handleEdit(job)}
               onDelete={() => setDeleteId(job.id)}
