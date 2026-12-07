@@ -11,7 +11,13 @@ import type { BackupJob, BackupProgress } from '../../shared/types';
 import type Database from 'better-sqlite3';
 import type { ChildProcess } from 'child_process';
 import { EventEmitter } from 'events';
-import { INTERRUPTED_RUN, JOB_ALREADY_RUNNING, STOPPED_BY_QUIT } from '../../shared/backup-run';
+import { INTERRUPTED_RUN, JOB_ALREADY_RUNNING, STOPPED_BY_QUIT, STOPPED_BY_USER } from '../../shared/backup-run';
+
+interface ActiveProcess {
+  jobId: string;
+  locationId: string;
+  process: ChildProcess;
+}
 
 /**
  * Runs backup jobs. Emits 'run-finished' with the final BackupProgress of each run
@@ -21,11 +27,12 @@ export class BackupService extends EventEmitter {
   private jobRepo: BackupJobRepository;
   private runRepo: BackupRunRepository;
   private locRepo: LocationRepository;
-  private activeProcesses = new Map<string, ChildProcess>();
-  /** Runs stopped with cancelRun, whose robocopy result must not overwrite "cancelled" */
-  private cancelledRuns = new Set<string>();
+  /** The robocopy of each run in progress, by run ID */
+  private activeProcesses = new Map<string, ActiveProcess>();
   /** Jobs with a run in progress, from the start of their first location to the end of their last */
   private runningJobs = new Set<string>();
+  /** Jobs stopped with stopJob: their robocopy result must not overwrite "cancelled", and no more locations run */
+  private stoppingJobs = new Set<string>();
   /** Set by stopAll as the app quits: no run continues or starts, and the database may be closed */
   private stopped = false;
 
@@ -57,6 +64,7 @@ export class BackupService extends EventEmitter {
       await this.runAtLocations(job);
     } finally {
       this.runningJobs.delete(jobId);
+      this.stoppingJobs.delete(jobId);
     }
   }
 
@@ -64,6 +72,7 @@ export class BackupService extends EventEmitter {
     const jobId = job.id;
     for (const locationId of job.locationIds) {
       if (this.stopped) return;
+      if (this.stoppingJobs.has(jobId)) break;
       const location = this.locRepo.findById(locationId);
       if (!location || !location.isActive) continue;
 
@@ -107,11 +116,11 @@ export class BackupService extends EventEmitter {
         let keepingLog = '';
         if (job.sourceType === 'folder' && job.keepRemovedDays > 0) {
           const preview = previewRobocopyMirror(job.sourcePath, destPath, exclusions);
-          this.activeProcesses.set(run.id, preview.process);
+          this.activeProcesses.set(run.id, { jobId, locationId, process: preview.process });
           const plan = await preview.result;
           this.activeProcesses.delete(run.id);
           if (this.stopped) return; // stopAll has recorded the outcome
-          if (this.cancelledRuns.delete(run.id)) continue;
+          if (this.stoppingJobs.has(jobId)) break; // So has stopJob
           if (!plan.ok) throw new Error(plan.errorMessage ?? 'Could not check what the backup would change');
 
           const kept = keepFiles(destPath, plan.changes, new Date());
@@ -149,14 +158,13 @@ export class BackupService extends EventEmitter {
           exclusions
         );
 
-        this.activeProcesses.set(run.id, proc);
+        this.activeProcesses.set(run.id, { jobId, locationId, process: proc });
 
         const robocopyResult = await result;
         this.activeProcesses.delete(run.id);
-        if (this.stopped) return; // stopAll has recorded the outcome
-
-        // A stopped robocopy can still look successful; cancelRun has recorded the outcome
-        if (this.cancelledRuns.delete(run.id)) continue;
+        // A killed robocopy can still look successful; stopAll or stopJob has recorded the outcome
+        if (this.stopped) return;
+        if (this.stoppingJobs.has(jobId)) break;
 
         if (keepingLog) robocopyResult.outputLog = `${keepingLog}\n\n${robocopyResult.outputLog}`.trim();
 
@@ -187,6 +195,7 @@ export class BackupService extends EventEmitter {
       } catch (err: any) {
         this.activeProcesses.delete(run.id);
         if (this.stopped) return;
+        if (this.stoppingJobs.has(jobId)) break;
         this.runRepo.complete(run.id, 'failed', err.message, err.message);
         this.sendProgress({
           runId: run.id,
@@ -224,35 +233,38 @@ export class BackupService extends EventEmitter {
    */
   stopAll(): void {
     this.stopped = true;
-    for (const [runId, proc] of this.activeProcesses) {
-      proc.kill();
+    for (const [runId, active] of this.activeProcesses) {
+      active.process.kill();
       this.runRepo.complete(runId, 'cancelled', STOPPED_BY_QUIT, STOPPED_BY_QUIT);
     }
     this.activeProcesses.clear();
   }
 
-  cancelRun(runId: string): boolean {
-    const proc = this.activeProcesses.get(runId);
-    if (proc) {
-      this.cancelledRuns.add(runId);
-      proc.kill();
+  /**
+   * Stops a running job straight away: kills its robocopy, records the run as
+   * cancelled, and skips the locations it hadn't reached. Returns false if the
+   * job isn't running.
+   */
+  stopJob(jobId: string): boolean {
+    if (!this.runningJobs.has(jobId)) return false;
+    this.stoppingJobs.add(jobId);
+    for (const [runId, active] of this.activeProcesses) {
+      if (active.jobId !== jobId) continue;
+      active.process.kill();
       this.activeProcesses.delete(runId);
-      this.runRepo.complete(runId, 'cancelled');
+      this.runRepo.complete(runId, 'cancelled', STOPPED_BY_USER, STOPPED_BY_USER);
       const run = this.runRepo.findById(runId);
-      if (run) {
-        this.sendProgress({
-          runId,
-          jobId: run.jobId,
-          locationId: run.locationId,
-          filesCopied: run.filesCopied,
-          bytesCopied: run.bytesCopied,
-          currentFile: '',
-          status: 'cancelled',
-        });
-      }
-      return true;
+      this.sendProgress({
+        runId,
+        jobId,
+        locationId: active.locationId,
+        filesCopied: run?.filesCopied ?? 0,
+        bytesCopied: run?.bytesCopied ?? 0,
+        currentFile: '',
+        status: 'cancelled',
+      });
     }
-    return false;
+    return true;
   }
 
   private sendProgress(progress: BackupProgress): void {

@@ -10,7 +10,9 @@ import { dotBitmap, withCornerDot } from '../../src/main/alert-icons';
 import { BackupService } from '../../src/main/services/backup.service';
 import { registerIpcHandlers } from '../../src/main/ipc-handlers';
 import { IPC } from '../../src/shared/ipc-channels';
-import { INTERRUPTED_RUN, JOB_ALREADY_RUNNING, STOPPED_BY_QUIT } from '../../src/shared/backup-run';
+import {
+  INTERRUPTED_RUN, JOB_ALREADY_RUNNING, JOB_NOT_RUNNING, STOPPED_BY_QUIT, STOPPED_BY_USER,
+} from '../../src/shared/backup-run';
 import type { BackupProblem, BackupProgress, RunStatus } from '../../src/shared/types';
 
 const handlers = vi.hoisted(() => new Map<string, (...args: unknown[]) => Promise<unknown>>());
@@ -256,23 +258,38 @@ describe('FailureAlerts', () => {
 });
 
 describe('BackupService', () => {
-  it('keeps a cancelled run cancelled, and reports how each run finished', async () => {
+  it('stops a job straight away, keeps its run cancelled, and skips the locations it had not reached', async () => {
     const service = new BackupService(db);
     const finished: BackupProgress[] = [];
     service.on('run-finished', (p: BackupProgress) => finished.push(p));
     const job = createJob('Documents', [locA, locB]);
+    const other = createJob('Photos', [locA]);
+    expect(service.stopJob(job.id)).toBe(false); // Not running
 
     const execution = service.executeJob(job.id);
-    await vi.waitFor(() => expect(robocopy.runs).toHaveLength(1));
-    const firstRun = runs.findRunning()[0];
-    expect(service.cancelRun(firstRun.id)).toBe(true);
-
+    const otherExecution = service.executeJob(other.id);
     await vi.waitFor(() => expect(robocopy.runs).toHaveLength(2));
-    robocopy.runs[1].finish(false);
+    const [firstRun] = runs.findByJobId(job.id);
+    expect(service.stopJob(job.id)).toBe(true);
     await execution;
 
-    expect(runs.findById(firstRun.id)!.status).toBe('cancelled');
-    expect(finished.map((p) => [p.runId === firstRun.id, p.status])).toEqual([[true, 'cancelled'], [false, 'failed']]);
+    expect(robocopy.runs[0].killed).toBe(true);
+    expect(robocopy.runs).toHaveLength(2); // Drive B never started
+    expect(runs.findByJobId(job.id)).toEqual([expect.objectContaining({ id: firstRun.id, status: 'cancelled', errorMessage: STOPPED_BY_USER })]);
+    expect(finished.map((p) => [p.runId, p.status])).toEqual([[firstRun.id, 'cancelled']]);
+    expect(service.isJobRunning(job.id)).toBe(false);
+
+    // Other jobs carry on, and the stopped job can run again
+    expect(robocopy.runs[1].killed).toBe(false);
+    robocopy.runs[1].finish(true);
+    await otherExecution;
+    const again = service.executeJob(job.id);
+    await vi.waitFor(() => expect(robocopy.runs).toHaveLength(3));
+    robocopy.runs[2].finish(true);
+    await vi.waitFor(() => expect(robocopy.runs).toHaveLength(4));
+    robocopy.runs[3].finish(true);
+    await again;
+    expect(runs.findByJobId(job.id).map((r) => r.status).sort()).toEqual(['cancelled', 'completed', 'completed']);
   });
 
   it('runs a job only once at a time, across all its locations', async () => {
@@ -390,6 +407,20 @@ describe('requests from the window', () => {
     robocopy.runs[0].finish(true);
     await vi.waitFor(async () => expect(await call(IPC.BACKUP_IS_RUNNING, job.id)).toBe(false));
     expect(robocopy.runs).toHaveLength(1);
+  });
+
+  it('stops a running job, and says so if it was not running', async () => {
+    const backupService = new BackupService(db);
+    registerIpcHandlers(db, { backupService });
+    const job = createJob();
+    await expect(call(IPC.BACKUP_STOP, job.id)).rejects.toThrow(JOB_NOT_RUNNING);
+
+    await call(IPC.BACKUP_RUN_NOW, job.id);
+    await vi.waitFor(() => expect(robocopy.runs).toHaveLength(1));
+    await call(IPC.BACKUP_STOP, job.id);
+    expect(robocopy.runs[0].killed).toBe(true);
+    await vi.waitFor(async () => expect(await call(IPC.BACKUP_IS_RUNNING, job.id)).toBe(false));
+    expect(runs.findByJobId(job.id)[0].status).toBe('cancelled');
   });
 
   it('updates what needs attention when a job is paused', async () => {

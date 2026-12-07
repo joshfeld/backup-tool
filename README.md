@@ -9,6 +9,7 @@ A Windows desktop app that backs up files and folders to local or network drives
 - **Incremental copying**: `robocopy` copies only new or changed files
 - **Scheduling**: run jobs manually, every few hours, daily, weekly, monthly, or with a custom cron expression. "Every N hours" runs evenly spaced, starting N hours after you save. Jobs missed while the app was closed run when it next starts
 - **Open backup folder**: open a job's backup at any of its locations in File Explorer, to check it or restore from it
+- **Stop a running backup**: stop a job partway, from its page
 - **Live progress and run history**: file and byte counts, the full `robocopy` log, and the destination of every run
 - **Skipped folders and files**: leave out folders like `node_modules` or `.git`, and files like `*.tmp`, per job
 - **Deletion protection**: files a folder backup deletes or overwrites are kept for 30 days (adjustable per job), so mistakes and ransomware don't spread to the backup
@@ -55,6 +56,8 @@ A failure clears when the next backup of that job to that location succeeds. You
 **File jobs copy a single file** into the location's top folder. They never delete anything, but they overwrite a file with the same name there, and don't keep the old version.
 
 **Each job runs once at a time.** While a job is running, **Run Now** is turned off, and a scheduled run that comes due is skipped. Different jobs can run at the same time.
+
+**To stop a running job**, open it and choose **Stop**. Copying stops straight away, the run shows as stopped in the job's history, and any locations the job hadn't reached yet are skipped. Files already copied stay in the backup, and the next run copies the rest. Until then the backup is only partly up to date. Files the run had already moved aside stay in `.backup-tool-removed`.
 
 **Quitting the app during a backup stops it**, and the run shows as stopped in the job's history. If the app crashes or is ended during a backup, the run shows as failed when the app next starts. Either way, the next run copies whatever was missed.
 
