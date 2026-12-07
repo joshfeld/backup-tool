@@ -137,15 +137,15 @@ app.on('ready', () => {
   // Initialize database, IPC handlers, and scheduler
   const db = getDatabase();
   settings = new SettingsStore(db);
-  registerIpcHandlers(db, settings);
+  const backupService = new BackupService(db);
+  scheduler = new SchedulerService(db, backupService);
+  registerIpcHandlers(db, { settings, backupService, scheduler });
 
   // Keeps the startup entry in line with the setting, e.g. after a development run saved it
   setStartOnBoot(settings.get().startOnBoot);
   stopPruning = startRunHistoryPruning(new BackupRunRepository(db), () => getSettings().logRetentionDays);
 
-  const backupService = new BackupService(db);
-  scheduler = new SchedulerService(db, backupService);
-  scheduler.initialize();
+  scheduler.initialize().catch((err) => console.error('Could not start the scheduler:', err));
 
   createWindow();
   createTray();

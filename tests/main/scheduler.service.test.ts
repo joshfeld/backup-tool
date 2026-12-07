@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { frequencyToCron, computeNextRun } from '../../src/main/services/scheduler.service';
+import { frequencyToCron, computeNextRun, getScheduleError } from '../../src/main/services/scheduler.service';
 
 describe('SchedulerService', () => {
   describe('frequencyToCron', () => {
@@ -57,49 +57,54 @@ describe('SchedulerService', () => {
   });
 
   describe('computeNextRun', () => {
+    // Sunday, December 6, 2026 at 22:05 local time
+    const now = new Date(2026, 11, 6, 22, 5);
+    const local = (y: number, mo: number, d: number, h: number, mi = 0) => new Date(y, mo - 1, d, h, mi).toISOString();
+
     it('returns null for manual', () => {
-      expect(computeNextRun('manual', null)).toBeNull();
+      expect(computeNextRun('manual', null, now)).toBeNull();
     });
 
-    it('returns future date for interval', () => {
-      const result = computeNextRun('interval', { hours: 4 });
-      expect(result).toBeTruthy();
-      const nextDate = new Date(result!);
-      const now = new Date();
-      // Should be approximately 4 hours from now
-      const diffHours = (nextDate.getTime() - now.getTime()) / (1000 * 3600);
-      expect(diffHours).toBeGreaterThan(3.9);
-      expect(diffHours).toBeLessThan(4.1);
+    it('runs intervals at hours divisible by the interval, counted from midnight', () => {
+      expect(computeNextRun('interval', { hours: 4 }, now)).toBe(local(2026, 12, 7, 0));
+      expect(computeNextRun('interval', { hours: 5 }, new Date(2026, 11, 7, 1))).toBe(local(2026, 12, 7, 5));
     });
 
-    it('returns future date for daily', () => {
-      const result = computeNextRun('daily', { time: '02:00' });
-      expect(result).toBeTruthy();
-      const nextDate = new Date(result!);
-      expect(nextDate.getTime()).toBeGreaterThan(Date.now());
+    it('returns the next daily time', () => {
+      expect(computeNextRun('daily', { time: '02:00' }, now)).toBe(local(2026, 12, 7, 2));
+      expect(computeNextRun('daily', { time: '23:30' }, now)).toBe(local(2026, 12, 6, 23, 30));
     });
 
-    it('returns future date for weekly', () => {
-      const result = computeNextRun('weekly', { day: 'monday', time: '02:00' });
-      expect(result).toBeTruthy();
-      const nextDate = new Date(result!);
-      expect(nextDate.getTime()).toBeGreaterThan(Date.now());
-      expect(nextDate.getDay()).toBe(1); // Monday
+    it('returns the next weekly time', () => {
+      expect(computeNextRun('weekly', { day: 'monday', time: '02:00' }, now)).toBe(local(2026, 12, 7, 2));
+      expect(computeNextRun('weekly', { day: 'sunday', time: '03:00' }, now)).toBe(local(2026, 12, 13, 3));
     });
 
-    it('returns future date for monthly', () => {
-      const result = computeNextRun('monthly', { dayOfMonth: 15, time: '02:00' });
-      expect(result).toBeTruthy();
-      const nextDate = new Date(result!);
-      expect(nextDate.getTime()).toBeGreaterThan(Date.now());
-      expect(nextDate.getDate()).toBe(15);
+    it('returns the next monthly time, skipping months without the day', () => {
+      expect(computeNextRun('monthly', { dayOfMonth: 15, time: '02:00' }, now)).toBe(local(2026, 12, 15, 2));
+      expect(computeNextRun('monthly', { dayOfMonth: 31, time: '02:00' }, new Date(2027, 0, 31, 3))).toBe(local(2027, 3, 31, 2));
     });
 
-    it('returns future date for cron (approximation)', () => {
-      const result = computeNextRun('cron', { expression: '0 2 * * *' });
-      expect(result).toBeTruthy();
-      const nextDate = new Date(result!);
-      expect(nextDate.getTime()).toBeGreaterThan(Date.now());
+    it('returns the real next time for a custom cron expression', () => {
+      expect(computeNextRun('cron', { expression: '0 2 * * *' }, now)).toBe(local(2026, 12, 7, 2));
+      expect(computeNextRun('cron', { expression: '*/15 9-17 * * 1-5' }, now)).toBe(local(2026, 12, 7, 9));
+    });
+
+    it('returns null for an invalid expression', () => {
+      expect(computeNextRun('cron', { expression: 'every day' }, now)).toBeNull();
+    });
+  });
+
+  describe('getScheduleError', () => {
+    it.each([
+      ['manual', null, null],
+      ['daily', { time: '02:00' }, null],
+      ['cron', { expression: '0 2 * * mon' }, null],
+      ['cron', { expression: 'every day' }, 'This is not a valid cron expression'],
+      ['cron', { expression: '0 0 30 2 *' }, 'This schedule never runs'],
+      ['daily', { time: '25:00' }, 'This schedule is not valid'],
+    ] as const)('%s %j -> %s', (type, value, expected) => {
+      expect(getScheduleError(type, value as any)).toBe(expected);
     });
   });
 });

@@ -57,17 +57,23 @@ export function FrequencyPicker({
 
       {/* Value inputs based on type */}
       {frequencyType === 'interval' && (
-        <div className="flex items-center gap-2">
-          <span className="text-sm text-gray-600">Every</span>
-          <input
-            type="number"
-            min={1}
-            max={8760}
-            value={frequencyValue?.hours ?? 4}
-            onChange={(e) => onFrequencyValueChange({ hours: parseInt(e.target.value) || 1 })}
-            className="w-20 px-2 py-1 border border-gray-300 rounded-md text-sm"
-          />
-          <span className="text-sm text-gray-600">hours</span>
+        <div>
+          <div className="flex items-center gap-2">
+            <span className="text-sm text-gray-600">Every</span>
+            <input
+              type="number"
+              min={1}
+              max={8760}
+              value={frequencyValue?.hours ?? 4}
+              onChange={(e) => onFrequencyValueChange({ hours: parseInt(e.target.value) || 1 })}
+              className="w-20 px-2 py-1 border border-gray-300 rounded-md text-sm"
+            />
+            <span className="text-sm text-gray-600">hours</span>
+          </div>
+          <p className="mt-1 text-xs text-gray-400">
+            Runs at midnight and every so many hours after it, starting again each midnight.
+            1, 2, 3, 4, 6, 8 or 12 hours gives even gaps; 24 or more runs once a day.
+          </p>
         </div>
       )}
 
@@ -123,6 +129,9 @@ export function FrequencyPicker({
             onChange={(e) => onFrequencyValueChange({ ...frequencyValue, time: e.target.value })}
             className="px-2 py-1 border border-gray-300 rounded-md text-sm"
           />
+          {(frequencyValue?.dayOfMonth ?? 1) > 28 && (
+            <p className="w-full text-xs text-gray-400">Months without this day are skipped.</p>
+          )}
         </div>
       )}
 

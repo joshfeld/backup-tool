@@ -13,6 +13,7 @@ import { LocationRepository } from './database/repositories/location.repo';
 import { BackupJobRepository } from './database/repositories/backup-job.repo';
 import { BackupRunRepository } from './database/repositories/backup-run.repo';
 import { BackupService } from './services/backup.service';
+import { SchedulerService, getScheduleError } from './services/scheduler.service';
 import { validateAbsolutePath } from './utils/paths';
 import { claimJobFolder, getDestinationPath } from './services/job-folder';
 import { getJobNameError } from '../shared/job-name';
@@ -23,11 +24,21 @@ import fs from 'fs';
 
 const DUPLICATE_NAME_ERROR = 'Another backup job already has this name';
 
-export function registerIpcHandlers(db: Database.Database, settings = new SettingsStore(db)): void {
+export interface IpcServices {
+  settings?: SettingsStore;
+  /** Shared with the scheduler, so Cancel can stop scheduled runs too */
+  backupService?: BackupService;
+  /** Kept in step with saved jobs; tests can leave it out */
+  scheduler?: SchedulerService;
+}
+
+export function registerIpcHandlers(db: Database.Database, services: IpcServices = {}): void {
   const locationRepo = new LocationRepository(db);
   const jobRepo = new BackupJobRepository(db);
   const runRepo = new BackupRunRepository(db);
-  const backupService = new BackupService(db);
+  const settings = services.settings ?? new SettingsStore(db);
+  const backupService = services.backupService ?? new BackupService(db);
+  const { scheduler } = services;
 
   // --- Locations ---
 
@@ -124,7 +135,12 @@ export function registerIpcHandlers(db: Database.Database, settings = new Settin
       }
     }
 
-    return jobRepo.create(parsed);
+    const scheduleError = getScheduleError(parsed.frequencyType, parsed.frequencyValue);
+    if (scheduleError) throw new Error(scheduleError);
+
+    const job = jobRepo.create(parsed);
+    scheduler?.syncJob(job);
+    return jobRepo.findById(job.id);
   });
 
   ipcMain.handle(IPC.BACKUP_UPDATE, async (_event, id: unknown, dto: unknown) => {
@@ -143,9 +159,18 @@ export function registerIpcHandlers(db: Database.Database, settings = new Settin
       }
     }
 
+    const existing = jobRepo.findById(validId);
+    if (!existing) throw new Error('Backup job not found');
+    const scheduleError = getScheduleError(
+      parsed.frequencyType ?? existing.frequencyType,
+      parsed.frequencyValue !== undefined ? parsed.frequencyValue : existing.frequencyValue
+    );
+    if (scheduleError) throw new Error(scheduleError);
+
     const result = jobRepo.update(validId, parsed);
     if (!result) throw new Error('Backup job not found');
-    return result;
+    scheduler?.syncJob(result);
+    return jobRepo.findById(validId);
   });
 
   ipcMain.handle(IPC.BACKUP_DELETE, async (_event, id: unknown) => {
@@ -153,6 +178,7 @@ export function registerIpcHandlers(db: Database.Database, settings = new Settin
     if (!jobRepo.delete(validId)) {
       throw new Error('Backup job not found');
     }
+    scheduler?.unscheduleJob(validId);
   });
 
   ipcMain.handle(IPC.BACKUP_RUN_NOW, async (_event, id: unknown) => {

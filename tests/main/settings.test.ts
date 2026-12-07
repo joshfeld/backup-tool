@@ -98,7 +98,7 @@ describe('settings handlers', () => {
 
   beforeEach(() => {
     electron.app.isPackaged = true;
-    registerIpcHandlers(db, new SettingsStore(db));
+    registerIpcHandlers(db, { settings: new SettingsStore(db) });
   });
 
   it('saves changes and returns the full settings', async () => {

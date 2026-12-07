@@ -126,9 +126,8 @@ export class BackupService {
       }
     }
 
-    // Update job timestamps
-    const now = new Date().toISOString();
-    this.jobRepo.updateRunTimestamps(jobId, now, null);
+    // The next run is the scheduler's to set; a manual run doesn't change it
+    this.jobRepo.setLastRunAt(jobId, new Date().toISOString());
   }
 
   cancelRun(runId: string): boolean {

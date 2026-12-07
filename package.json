@@ -6,6 +6,7 @@
   "main": ".vite/build/index.cjs",
   "private": true,
   "scripts": {
+    "setup": "npm ci --ignore-scripts && npm rebuild electron-winstaller",
     "start": "electron-forge start",
     "package": "electron-forge package",
     "make": "electron-forge make",

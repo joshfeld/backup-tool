@@ -1,7 +1,8 @@
 import cron from 'node-cron';
 import { BackupJobRepository } from '../database/repositories/backup-job.repo';
 import { BackupService } from './backup.service';
-import type { FrequencyType, FrequencyValue } from '../../shared/types';
+import { nextCronRun } from './cron-next';
+import type { BackupJob, FrequencyType, FrequencyValue } from '../../shared/types';
 import type Database from 'better-sqlite3';
 
 type ScheduledTask = ReturnType<typeof cron.schedule>;
@@ -16,95 +17,71 @@ export class SchedulerService {
     this.backupService = backupService;
   }
 
-  initialize(): void {
-    // Load all active scheduled jobs and register them
-    const jobs = this.jobRepo.findActive();
-    for (const job of jobs) {
-      if (job.frequencyType !== 'manual') {
-        this.scheduleJob(job.id, job.frequencyType, job.frequencyValue);
-      }
+  /** Schedules every job, then runs the ones that were due while the app was closed. */
+  async initialize(): Promise<void> {
+    // Read which runs were missed first: scheduling stores each job's next run
+    const missed = this.jobRepo.findDue(new Date().toISOString());
+    for (const job of this.jobRepo.findAll()) {
+      this.syncJob(job);
     }
-
-    // Check for missed runs
-    this.runMissedBackups();
-  }
-
-  scheduleJob(jobId: string, frequencyType: FrequencyType, frequencyValue: FrequencyValue | null): void {
-    // Remove existing schedule if any
-    this.unscheduleJob(jobId);
-
-    if (frequencyType === 'manual') return;
-
-    const cronExpression = frequencyToCron(frequencyType, frequencyValue);
-    if (!cronExpression || !cron.validate(cronExpression)) {
-      console.error(`Invalid cron expression for job ${jobId}: ${cronExpression}`);
-      return;
-    }
-
-    const task = cron.schedule(cronExpression, async () => {
-      try {
-        await this.backupService.executeJob(jobId);
-
-        // Compute and store next run time
-        const nextRun = computeNextRun(frequencyType, frequencyValue);
-        if (nextRun) {
-          const job = this.jobRepo.findById(jobId);
-          if (job) {
-            this.jobRepo.updateRunTimestamps(jobId, new Date().toISOString(), nextRun);
-          }
-        }
-      } catch (err) {
-        console.error(`Scheduled backup failed for job ${jobId}:`, err);
-      }
-    });
-
-    this.tasks.set(jobId, task);
-
-    // Set the next run time in the database
-    const nextRun = computeNextRun(frequencyType, frequencyValue);
-    if (nextRun) {
-      const job = this.jobRepo.findById(jobId);
-      if (job) {
-        this.jobRepo.updateRunTimestamps(jobId, job.lastRunAt ?? '', nextRun);
-      }
-    }
-  }
-
-  unscheduleJob(jobId: string): void {
-    const existing = this.tasks.get(jobId);
-    if (existing) {
-      existing.stop();
-      this.tasks.delete(jobId);
-    }
-  }
-
-  private async runMissedBackups(): Promise<void> {
-    const now = new Date().toISOString();
-    const dueJobs = this.jobRepo.findDue(now);
-
-    for (const job of dueJobs) {
+    for (const job of missed) {
       console.log(`Running missed backup for job: ${job.name}`);
       try {
         await this.backupService.executeJob(job.id);
-
-        // Reschedule with next run time
-        const nextRun = computeNextRun(job.frequencyType, job.frequencyValue);
-        this.jobRepo.updateRunTimestamps(job.id, now, nextRun);
       } catch (err) {
         console.error(`Missed backup failed for job ${job.name}:`, err);
       }
     }
   }
 
+  /**
+   * Brings a job's schedule and stored next run in line with its settings.
+   * Call it whenever a job is created or changed.
+   */
+  syncJob(job: BackupJob): void {
+    this.unscheduleJob(job.id);
+
+    const expression = job.isActive ? frequencyToCron(job.frequencyType, job.frequencyValue) : null;
+    if (!expression || !cron.validate(expression)) {
+      if (expression) console.error(`Invalid cron expression for job ${job.id}: ${expression}`);
+      this.jobRepo.setNextRunAt(job.id, null);
+      return;
+    }
+
+    const task = cron.schedule(expression, async () => {
+      this.recordNextRun(job.id, expression);
+      try {
+        await this.backupService.executeJob(job.id);
+      } catch (err) {
+        console.error(`Scheduled backup failed for job ${job.id}:`, err);
+      }
+    });
+    this.tasks.set(job.id, task);
+    this.recordNextRun(job.id, expression);
+  }
+
+  unscheduleJob(jobId: string): void {
+    const existing = this.tasks.get(jobId);
+    if (existing) {
+      existing.destroy();
+      this.tasks.delete(jobId);
+    }
+  }
+
   stopAll(): void {
     for (const [, task] of this.tasks) {
-      task.stop();
+      task.destroy();
     }
     this.tasks.clear();
   }
 
   getScheduledJobIds(): string[] {
     return Array.from(this.tasks.keys());
+  }
+
+  private recordNextRun(jobId: string, expression: string): void {
+    const next = nextCronRun(expression);
+    this.jobRepo.setNextRunAt(jobId, next ? next.toISOString() : null);
   }
 }
 
@@ -155,65 +132,24 @@ export function frequencyToCron(
   }
 }
 
+/** When a schedule next runs after `after`, as an ISO string; null for manual or invalid schedules. */
 export function computeNextRun(
   frequencyType: FrequencyType,
-  frequencyValue: FrequencyValue | null
+  frequencyValue: FrequencyValue | null,
+  after: Date = new Date()
 ): string | null {
+  const expression = frequencyToCron(frequencyType, frequencyValue);
+  if (!expression || !cron.validate(expression)) return null;
+  return nextCronRun(expression, after)?.toISOString() ?? null;
+}
+
+/** Why a schedule can't be saved, or null if it's fine. */
+export function getScheduleError(frequencyType: FrequencyType, frequencyValue: FrequencyValue | null): string | null {
   if (frequencyType === 'manual') return null;
-
-  const now = new Date();
-
-  switch (frequencyType) {
-    case 'interval': {
-      const hours = frequencyValue?.hours ?? 4;
-      const next = new Date(now.getTime() + hours * 3600 * 1000);
-      return next.toISOString();
-    }
-
-    case 'daily': {
-      const time = frequencyValue?.time ?? '02:00';
-      const [hour, minute] = time.split(':').map(Number);
-      const next = new Date(now);
-      next.setHours(hour, minute, 0, 0);
-      if (next <= now) next.setDate(next.getDate() + 1);
-      return next.toISOString();
-    }
-
-    case 'weekly': {
-      const time = frequencyValue?.time ?? '02:00';
-      const [hour, minute] = time.split(':').map(Number);
-      const dayMap: Record<string, number> = {
-        sunday: 0, monday: 1, tuesday: 2, wednesday: 3,
-        thursday: 4, friday: 5, saturday: 6,
-      };
-      const targetDay = dayMap[frequencyValue?.day ?? 'monday'] ?? 1;
-      const next = new Date(now);
-      next.setHours(hour, minute, 0, 0);
-      const currentDay = next.getDay();
-      let daysUntil = targetDay - currentDay;
-      if (daysUntil < 0 || (daysUntil === 0 && next <= now)) {
-        daysUntil += 7;
-      }
-      next.setDate(next.getDate() + daysUntil);
-      return next.toISOString();
-    }
-
-    case 'monthly': {
-      const time = frequencyValue?.time ?? '02:00';
-      const [hour, minute] = time.split(':').map(Number);
-      const dayOfMonth = frequencyValue?.dayOfMonth ?? 1;
-      const next = new Date(now);
-      next.setDate(dayOfMonth);
-      next.setHours(hour, minute, 0, 0);
-      if (next <= now) next.setMonth(next.getMonth() + 1);
-      return next.toISOString();
-    }
-
-    case 'cron':
-      // For custom cron, approximate: assume next run in 24 hours
-      return new Date(now.getTime() + 86400 * 1000).toISOString();
-
-    default:
-      return null;
+  const expression = frequencyToCron(frequencyType, frequencyValue);
+  if (!expression || !cron.validate(expression)) {
+    return frequencyType === 'cron' ? 'This is not a valid cron expression' : 'This schedule is not valid';
   }
+  if (!nextCronRun(expression)) return 'This schedule never runs';
+  return null;
 }

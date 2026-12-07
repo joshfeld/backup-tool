@@ -29,7 +29,8 @@ To keep a mirror from deleting anything it shouldn't, each folder job only ever 
 ## Known limitations
 
 - **Scheduled backups only run while the app is running**, in a window or in the tray. Turn on **Start when you sign in to Windows** in Settings to keep it running.
-- **Custom cron schedules** show a "next run" of 24 hours from now, rather than the real next time. The schedule itself runs correctly.
+- **"Every N hours" counts from midnight**: it runs at midnight and every N hours after, starting again each midnight. 1, 2, 3, 4, 6, 8 or 12 hours gives even gaps; 24 or more runs once a day.
+- **Monthly backups on the 29th, 30th or 31st** skip months that don't have that day.
 - **Windows only**, because backups use `robocopy`.
 
 ## Installing
@@ -37,9 +38,11 @@ To keep a mirror from deleting anything it shouldn't, each folder job only ever 
 Build the installer:
 
 ```bash
-npm install
+npm run setup
 npm run make
 ```
+
+Use `npm run setup` rather than `npm install`; see [Development](#development) for why.
 
 Then run `out\make\squirrel.windows\x64\Backup Tool-<version> Setup.exe`. It installs for the current user without needing administrator rights, and adds Start menu and desktop shortcuts. Remove the app under **Settings > Apps**.
 
@@ -56,9 +59,11 @@ Requirements:
 - **npm**
 
 ```bash
-npm install
+npm run setup
 npm start
 ```
+
+`npm run setup` installs the dependencies without running their install scripts, then runs the one that's needed. Plain `npm install` also works if you have the Visual Studio C++ build tools. Without them it fails: an [npm bug](https://github.com/npm/cli/issues/9837) makes it try to compile `better-sqlite3` from source instead of using the binary the package includes.
 
 `npm start` uses the same data folder as the installed app, so it sees your real locations and jobs, and can run them. Only one copy runs at a time: while the installed app is open, `npm start` just brings its window forward. Start on boot can be turned on in development, but only takes effect in the installed app.
 
@@ -66,6 +71,7 @@ npm start
 
 | Command | Description |
 |---|---|
+| `npm run setup` | Install dependencies (use instead of `npm install`) |
 | `npm start` | Start the app in development mode |
 | `npm test` | Run the test suite |
 | `npm run test:watch` | Run tests in watch mode |

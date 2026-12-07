@@ -93,6 +93,16 @@ export class BackupJobRepository {
     ).run(lastRunAt, nextRunAt, new Date().toISOString(), id);
   }
 
+  setLastRunAt(id: string, lastRunAt: string): void {
+    this.db.prepare('UPDATE backup_jobs SET last_run_at = ?, updated_at = ? WHERE id = ?')
+      .run(lastRunAt, new Date().toISOString(), id);
+  }
+
+  setNextRunAt(id: string, nextRunAt: string | null): void {
+    this.db.prepare('UPDATE backup_jobs SET next_run_at = ?, updated_at = ? WHERE id = ?')
+      .run(nextRunAt, new Date().toISOString(), id);
+  }
+
   delete(id: string): boolean {
     const result = this.db.prepare('DELETE FROM backup_jobs WHERE id = ?').run(id);
     return result.changes > 0;
