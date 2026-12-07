@@ -110,6 +110,15 @@ describe('SchedulerService', () => {
     });
   });
 
+  describe('custom weekday ranges ending on Sunday', () => {
+    it('run every day they cover, not just Sunday and Monday', () => {
+      // From Monday, December 7, 2026 at 03:00, "Monday to Sunday" next runs on Tuesday
+      const monday = new Date(2026, 11, 7, 3);
+      expect(computeNextRun('cron', { expression: '0 2 * * 1-7' }, monday)).toBe(new Date(2026, 11, 8, 2).toISOString());
+      expect(getScheduleError('cron', { expression: '0 2 * * mon-sun' })).toBeNull();
+    });
+  });
+
   describe('nextIntervalRun', () => {
     const HOUR = 3_600_000;
     it('comes one interval after the previous run', () => {
