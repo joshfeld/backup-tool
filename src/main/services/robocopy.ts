@@ -2,6 +2,7 @@ import { spawn, ChildProcess } from 'child_process';
 import path from 'path';
 import { validateAbsolutePath } from '../utils/paths';
 import { MARKER_FILE, KEPT_FILES_DIR } from '../../shared/destination';
+import type { Exclusions } from '../../shared/exclusions';
 
 export interface RobocopyProgress {
   filesCopied: number;
@@ -32,10 +33,31 @@ export function validatePathForExec(p: string): void {
   }
 }
 
+const NO_EXCLUSIONS: Exclusions = { folders: [], files: [] };
+
+/** Patterns go to robocopy as separate arguments, but are checked like paths all the same. */
+function validateExclusionsForExec(exclusions: Exclusions): void {
+  for (const pattern of [...exclusions.folders, ...exclusions.files]) {
+    if (!pattern.trim() || DANGEROUS_CHARS.test(pattern) || pattern.includes('"')) {
+      throw new Error(`Pattern to skip contains dangerous characters: ${pattern}`);
+    }
+  }
+}
+
+/**
+ * The /XF and /XD switches. Skipped items are neither copied nor deleted from the
+ * backup. The job's marker and kept files are always skipped.
+ */
+function exclusionArgs(exclusions: Exclusions): string[] {
+  validateExclusionsForExec(exclusions);
+  return ['/XF', MARKER_FILE, ...exclusions.files, '/XD', KEPT_FILES_DIR, ...exclusions.folders];
+}
+
 export function buildRobocopyArgs(
   sourcePath: string,
   destPath: string,
-  sourceType: 'folder' | 'file'
+  sourceType: 'folder' | 'file',
+  exclusions: Exclusions = NO_EXCLUSIONS
 ): string[] {
   validatePathForExec(sourcePath);
   validatePathForExec(destPath);
@@ -45,8 +67,7 @@ export function buildRobocopyArgs(
       sourcePath,
       destPath,
       '/MIR',        // Mirror - incremental, only copies changes
-      '/XF', MARKER_FILE, // Keep the job's folder marker; don't copy any from the source
-      '/XD', KEPT_FILES_DIR, // Keep files kept from earlier runs; don't copy such a folder from the source
+      ...exclusionArgs(exclusions), // The marker, kept files, and what the job skips
       '/R:3',        // Retry 3 times
       '/W:5',        // Wait 5 seconds between retries
       '/NJH',        // No job header
@@ -89,7 +110,11 @@ export interface RobocopyPreview {
 }
 
 /** Arguments for a preview (/L) of a folder mirror, listing files with full paths. */
-export function buildRobocopyPreviewArgs(sourcePath: string, destPath: string): string[] {
+export function buildRobocopyPreviewArgs(
+  sourcePath: string,
+  destPath: string,
+  exclusions: Exclusions = NO_EXCLUSIONS
+): string[] {
   validatePathForExec(sourcePath);
   validatePathForExec(destPath);
   return [
@@ -98,8 +123,7 @@ export function buildRobocopyPreviewArgs(sourcePath: string, destPath: string): 
     '/MIR',
     '/L',          // Only list what would happen
     '/FP',         // Full paths
-    '/XF', MARKER_FILE,
-    '/XD', KEPT_FILES_DIR,
+    ...exclusionArgs(exclusions), // The same as the mirror, so skipped files aren't kept
     '/R:0',
     '/W:0',
     '/NJH',
@@ -143,9 +167,11 @@ export function parseRobocopyPreview(stdout: string, sourceRoot: string, destRoo
 /** Lists what mirroring sourcePath into destPath would delete or replace, without changing anything. */
 export function previewRobocopyMirror(
   sourcePath: string,
-  destPath: string
+  destPath: string,
+  exclusions: Exclusions = NO_EXCLUSIONS
 ): { process: ChildProcess; result: Promise<RobocopyPreview> } {
-  const proc = spawn('robocopy', buildRobocopyPreviewArgs(sourcePath, destPath), { shell: false, windowsHide: true });
+  const args = buildRobocopyPreviewArgs(sourcePath, destPath, exclusions);
+  const proc = spawn('robocopy', args, { shell: false, windowsHide: true });
   let stdout = '';
   let stderr = '';
   proc.stdout?.on('data', (data: Buffer) => { stdout += data.toString(); });
@@ -187,9 +213,10 @@ export function spawnRobocopy(
   sourcePath: string,
   destPath: string,
   sourceType: 'folder' | 'file',
-  onProgress?: (progress: RobocopyProgress) => void
+  onProgress?: (progress: RobocopyProgress) => void,
+  exclusions: Exclusions = NO_EXCLUSIONS
 ): { process: ChildProcess; result: Promise<RobocopyResult> } {
-  const args = buildRobocopyArgs(sourcePath, destPath, sourceType);
+  const args = buildRobocopyArgs(sourcePath, destPath, sourceType, exclusions);
 
   // Use spawn with argument array - NEVER shell: true
   const proc = spawn('robocopy', args, {

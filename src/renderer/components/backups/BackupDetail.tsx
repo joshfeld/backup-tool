@@ -156,6 +156,23 @@ export function BackupDetail({ job, locations, onBack, onEdit, onDelete }: Backu
           </div>
           {job.sourceType === 'folder' && (
             <div className="col-span-2">
+              <dt className="text-gray-500">Skips</dt>
+              <dd className="mt-1 text-gray-900">
+                {job.excludeFolders.length + job.excludeFiles.length === 0 ? (
+                  'Nothing'
+                ) : (
+                  <span className="font-mono text-sm break-all">
+                    {[
+                      job.excludeFolders.length > 0 && `Folders: ${job.excludeFolders.join(', ')}`,
+                      job.excludeFiles.length > 0 && `Files: ${job.excludeFiles.join(', ')}`,
+                    ].filter(Boolean).join(' · ')}
+                  </span>
+                )}
+              </dd>
+            </div>
+          )}
+          {job.sourceType === 'folder' && (
+            <div className="col-span-2">
               <dt className="text-gray-500">Deleted and replaced files</dt>
               <dd className="mt-1 text-gray-900">
                 {job.keepRemovedDays > 0

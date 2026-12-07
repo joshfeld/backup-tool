@@ -14,6 +14,9 @@ const mockJob: BackupJob = {
   lastRunAt: '2024-01-15T02:00:00Z',
   nextRunAt: '2024-01-16T02:00:00Z',
   locationIds: ['loc-1'],
+  keepRemovedDays: 30,
+  excludeFolders: [],
+  excludeFiles: [],
   createdAt: '2024-01-01',
   updatedAt: '2024-01-15',
 };

@@ -9,6 +9,7 @@ A Windows desktop app that backs up files and folders to local or network drives
 - **Incremental copying**: `robocopy` copies only new or changed files
 - **Scheduling**: run jobs manually, every few hours, daily, weekly, monthly, or with a custom cron expression. Jobs missed while the app was closed run when it next starts
 - **Live progress and run history**: file and byte counts, the full `robocopy` log, and the destination of every run
+- **Skipped folders and files**: leave out folders like `node_modules` or `.git`, and files like `*.tmp`, per job
 - **Deletion protection**: files a folder backup deletes or overwrites are kept for 30 days (adjustable per job), so mistakes and ransomware don't spread to the backup
 - **Failure alerts**: a Windows notification when a backup fails, and failed backups listed on the dashboard until they next succeed
 - **System tray**: closing the window keeps the app running in the tray, so scheduled backups still happen
@@ -19,6 +20,12 @@ A Windows desktop app that backs up files and folders to local or network drives
 ## How backups work
 
 **Folder jobs mirror the source.** A folder job copies into `<location>\<job name>` and makes that folder an exact copy of the source, using `robocopy /MIR`. Files you delete from the source are deleted from the backup on the next run, and changed files are overwritten.
+
+**Folder jobs can skip folders and files**, set under **Skip** in the job's settings:
+
+- A name, like `node_modules`, skips every folder or file with that name anywhere in the source. `*` and `?` work as wildcards, like `*.tmp` or `~$*`. A full path, like `C:\Code\app\dist`, skips only that one folder, and must be inside the source.
+- Common choices are a click away: `node_modules`, `.git`, `__pycache__` and `.venv` for folders, and `*.tmp`, `~$*` (Office's lock files), `Thumbs.db` and `desktop.ini` for files.
+- Skipped items are neither copied nor deleted from the backup. Copies made before you skipped something stay in the backup; delete them from the backup folder yourself if you don't need them.
 
 **Deleted and replaced files are kept for 30 days by default**, so a file deleted by mistake, or changed by mistake or by ransomware, can be got back:
 

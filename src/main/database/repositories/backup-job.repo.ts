@@ -42,10 +42,11 @@ export class BackupJobRepository {
     this.db.transaction(() => {
       this.db.prepare(
         `INSERT INTO backup_jobs (id, name, source_path, source_type, frequency_type, frequency_value, is_active,
-           keep_removed_days, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`
+           keep_removed_days, exclude_folders, exclude_files, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)`
       ).run(id, dto.name, dto.sourcePath, dto.sourceType, dto.frequencyType, frequencyValue,
-        dto.keepRemovedDays ?? DEFAULT_KEEP_REMOVED_DAYS, now, now);
+        dto.keepRemovedDays ?? DEFAULT_KEEP_REMOVED_DAYS,
+        JSON.stringify(dto.excludeFolders ?? []), JSON.stringify(dto.excludeFiles ?? []), now, now);
 
       const insertLocation = this.db.prepare(
         'INSERT INTO backup_job_locations (job_id, location_id) VALUES (?, ?)'
@@ -72,11 +73,13 @@ export class BackupJobRepository {
         : (existing.frequencyValue ? JSON.stringify(existing.frequencyValue) : null);
       const isActive = dto.isActive !== undefined ? (dto.isActive ? 1 : 0) : (existing.isActive ? 1 : 0);
       const keepRemovedDays = dto.keepRemovedDays ?? existing.keepRemovedDays;
+      const excludeFolders = JSON.stringify(dto.excludeFolders ?? existing.excludeFolders);
+      const excludeFiles = JSON.stringify(dto.excludeFiles ?? existing.excludeFiles);
 
       this.db.prepare(
         `UPDATE backup_jobs SET name = ?, frequency_type = ?, frequency_value = ?, is_active = ?,
-           keep_removed_days = ?, updated_at = ? WHERE id = ?`
-      ).run(name, frequencyType, frequencyValue, isActive, keepRemovedDays, now, id);
+           keep_removed_days = ?, exclude_folders = ?, exclude_files = ?, updated_at = ? WHERE id = ?`
+      ).run(name, frequencyType, frequencyValue, isActive, keepRemovedDays, excludeFolders, excludeFiles, now, id);
 
       if (dto.locationIds) {
         this.db.prepare('DELETE FROM backup_job_locations WHERE job_id = ?').run(id);
@@ -133,8 +136,20 @@ export class BackupJobRepository {
       nextRunAt: row.next_run_at,
       locationIds: this.getLocationIds(row.id),
       keepRemovedDays: row.keep_removed_days ?? DEFAULT_KEEP_REMOVED_DAYS,
+      excludeFolders: parseList(row.exclude_folders),
+      excludeFiles: parseList(row.exclude_files),
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     };
+  }
+}
+
+/** A saved JSON list of strings; anything unreadable counts as empty. */
+function parseList(value: string | null | undefined): string[] {
+  try {
+    const list = JSON.parse(value ?? '[]');
+    return Array.isArray(list) ? list.filter((item): item is string => typeof item === 'string') : [];
+  } catch {
+    return [];
   }
 }

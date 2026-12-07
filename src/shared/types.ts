@@ -32,6 +32,10 @@ export interface BackupJob {
   locationIds: string[];
   /** Days a folder job keeps files its mirror would delete or replace; 0 keeps none */
   keepRemovedDays: number;
+  /** Folder names, wildcards or full paths a folder job skips */
+  excludeFolders: string[];
+  /** File names or wildcards a folder job skips */
+  excludeFiles: string[];
   createdAt: string;
   updatedAt: string;
 }
@@ -82,6 +86,8 @@ export interface CreateBackupJobDto {
   locationIds: string[];
   /** Defaults to DEFAULT_KEEP_REMOVED_DAYS */
   keepRemovedDays?: number;
+  excludeFolders?: string[];
+  excludeFiles?: string[];
 }
 
 export interface UpdateBackupJobDto {
@@ -91,6 +97,8 @@ export interface UpdateBackupJobDto {
   locationIds?: string[];
   isActive?: boolean;
   keepRemovedDays?: number;
+  excludeFolders?: string[];
+  excludeFiles?: string[];
 }
 
 export interface BackupProgress {

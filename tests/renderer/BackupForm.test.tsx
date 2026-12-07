@@ -148,7 +148,7 @@ describe('BackupForm', () => {
       expect(screen.queryByLabelText('Keep files this backup deletes or replaces')).toBeNull();
     });
 
-    it('shows a job that keeps none as turned off', () => {
+    it('shows a job that keeps none as turned off, in an old job too', () => {
       render(
         <BackupForm open={true} onOpenChange={() => {}} locations={mockLocations} editingJob={{
           id: '1', name: 'Docs', sourcePath: 'C:\\Docs', sourceType: 'folder', frequencyType: 'manual',
@@ -157,6 +157,65 @@ describe('BackupForm', () => {
         }} />
       );
       expect(keepBox().checked).toBe(false);
+    });
+  });
+
+  describe('skipping folders and files', () => {
+    const create = () => (window as any).electronAPI.backups.create;
+    const fillIn = () => {
+      fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Code' } });
+      fireEvent.change(screen.getByPlaceholderText(/Select or type a path/), { target: { value: 'C:\\Code' } });
+      fireEvent.click(screen.getByText('SSD Backup'));
+    };
+    const folders = () => screen.getByLabelText('Folders') as HTMLInputElement;
+    const files = () => screen.getByLabelText('Files') as HTMLInputElement;
+
+    it('adds suggestions and typed entries, removes them, and saves the lists', async () => {
+      render(<BackupForm open={true} onOpenChange={() => {}} locations={mockLocations} />);
+      fillIn();
+      fireEvent.click(screen.getByRole('button', { name: '+ node_modules' }));
+      fireEvent.click(screen.getByRole('button', { name: '+ .git' }));
+      fireEvent.change(folders(), { target: { value: 'C:\\Code\\dist' } });
+      fireEvent.keyDown(folders(), { key: 'Enter' });
+      fireEvent.change(files(), { target: { value: '*.log' } });
+      fireEvent.click(screen.getAllByRole('button', { name: 'Add' })[1]);
+      fireEvent.click(screen.getByRole('button', { name: 'Stop skipping .git' }));
+
+      expect(screen.queryByRole('button', { name: '+ node_modules' })).toBeNull(); // Already added
+      fireEvent.click(screen.getByText('Create Backup'));
+      await waitFor(() => expect(create()).toHaveBeenCalledWith(expect.objectContaining({
+        excludeFolders: ['node_modules', 'C:\\Code\\dist'],
+        excludeFiles: ['*.log'],
+      })));
+    });
+
+    it('explains an entry it refuses, and does not add it', () => {
+      render(<BackupForm open={true} onOpenChange={() => {}} locations={mockLocations} />);
+      fillIn();
+      fireEvent.change(files(), { target: { value: '*.*' } });
+      fireEvent.keyDown(files(), { key: 'Enter' });
+      expect(screen.getByText('This would skip everything')).toBeTruthy();
+      fireEvent.change(folders(), { target: { value: 'D:\\Other\\dist' } });
+      fireEvent.keyDown(folders(), { key: 'Enter' });
+      expect(screen.getByText('Use a full path inside the source folder')).toBeTruthy();
+      expect(screen.queryByRole('list', { name: 'Skipped folders' })).toBeNull();
+    });
+
+    it("refuses to save a full path that's no longer inside a changed source", async () => {
+      render(<BackupForm open={true} onOpenChange={() => {}} locations={mockLocations} />);
+      fillIn();
+      fireEvent.change(folders(), { target: { value: 'C:\\Code\\dist' } });
+      fireEvent.keyDown(folders(), { key: 'Enter' });
+      fireEvent.change(screen.getByPlaceholderText(/Select or type a path/), { target: { value: 'C:\\Other' } });
+      fireEvent.click(screen.getByText('Create Backup'));
+      expect(await screen.findByText('C:\\Code\\dist: Use a full path inside the source folder')).toBeTruthy();
+      expect(create()).not.toHaveBeenCalled();
+    });
+
+    it("isn't offered for a file job", () => {
+      render(<BackupForm open={true} onOpenChange={() => {}} locations={mockLocations} />);
+      fireEvent.click(screen.getByText('File'));
+      expect(screen.queryByLabelText('Folders')).toBeNull();
     });
   });
 });

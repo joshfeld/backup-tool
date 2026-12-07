@@ -288,7 +288,7 @@ describe('requests from the window', () => {
     expect(await call(IPC.RUN_PROBLEMS)).toEqual([expect.objectContaining({ runId })]);
     await call(IPC.RUN_DISMISS, runId);
     expect(onChange).toHaveBeenLastCalledWith([]);
-    await expect(call(IPC.RUN_DISMISS, runId.replace(/.$/, '0'))).rejects.toThrow();
+    await expect(call(IPC.RUN_DISMISS, crypto.randomUUID())).rejects.toThrow('not found');
   });
 
   it('updates what needs attention when a job is paused', async () => {
