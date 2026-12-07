@@ -10,6 +10,8 @@ A Windows desktop app that backs up files and folders to local or network drives
 - **Scheduling**: run jobs manually, every few hours, daily, weekly, monthly, or with a custom cron expression. Jobs missed while the app was closed run when it next starts
 - **Live progress and run history**: file and byte counts, the full `robocopy` log, and the destination of every run
 - **System tray**: closing the window keeps the app running in the tray, so scheduled backups still happen
+- **Start when you sign in**: optionally start the installed app in the tray when you sign in to Windows
+- **History cleanup**: run history older than a set number of days (30 by default) is removed automatically
 
 ## How backups work
 
@@ -26,8 +28,7 @@ To keep a mirror from deleting anything it shouldn't, each folder job only ever 
 
 ## Known limitations
 
-- **Settings aren't saved yet.** Close to tray, start on boot and log retention reset to their defaults each time the app starts.
-- **Start on boot and log retention don't work yet.** Scheduled backups only run while the app is open, and run history is kept indefinitely.
+- **Scheduled backups only run while the app is running**, in a window or in the tray. Turn on **Start when you sign in to Windows** in Settings to keep it running.
 - **Custom cron schedules** show a "next run" of 24 hours from now, rather than the real next time. The schedule itself runs correctly.
 - **Windows only**, because backups use `robocopy`.
 
@@ -44,7 +45,7 @@ Then run `out\make\squirrel.windows\x64\Backup Tool-<version> Setup.exe`. It ins
 
 The installer isn't code-signed, so Windows SmartScreen may warn you before running it.
 
-Your locations, jobs and run history are stored in `%APPDATA%\Backup Tool\data.db`. They are kept when you update or uninstall the app.
+Your locations, jobs, run history and settings are stored in `%APPDATA%\Backup Tool\data.db`. They are kept when you update or uninstall the app. Uninstalling removes the app from Windows' startup list.
 
 ## Development
 
@@ -59,7 +60,7 @@ npm install
 npm start
 ```
 
-`npm start` uses the same data folder as the installed app, so it sees your real locations and jobs, and can run them. Don't run both at the same time.
+`npm start` uses the same data folder as the installed app, so it sees your real locations and jobs, and can run them. Only one copy runs at a time: while the installed app is open, `npm start` just brings its window forward. Start on boot can be turned on in development, but only takes effect in the installed app.
 
 ### Scripts
 

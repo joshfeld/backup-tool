@@ -1,19 +1,47 @@
 import { app, BrowserWindow, Tray, Menu, nativeImage, Notification } from 'electron';
 import path from 'path';
 import { getDatabase, closeDatabase } from './database/connection';
-import { registerIpcHandlers, getSettings } from './ipc-handlers';
+import { registerIpcHandlers } from './ipc-handlers';
 import { BackupService } from './services/backup.service';
 import { SchedulerService } from './services/scheduler.service';
+import { startRunHistoryPruning } from './services/run-history';
+import { BackupRunRepository } from './database/repositories/backup-run.repo';
+import { SettingsStore, DEFAULT_SETTINGS } from './settings';
+import { setStartOnBoot, START_HIDDEN_ARG } from './login-item';
+
+// Don't leave a startup entry pointing at an uninstalled app
+if (process.argv[1] === '--squirrel-uninstall') {
+  setStartOnBoot(false);
+}
 
 // Handle creating/removing shortcuts on Windows when installing/uninstalling.
-if (require('electron-squirrel-startup')) {
+const isSquirrelEvent: boolean = require('electron-squirrel-startup');
+if (isSquirrelEvent) {
   app.quit();
 }
+
+// Only one copy runs, or scheduled backups would run twice. Launching it again,
+// e.g. from a shortcut while it sits in the tray, shows the existing window.
+const isPrimaryInstance = isSquirrelEvent || app.requestSingleInstanceLock();
+if (!isPrimaryInstance) {
+  app.quit();
+}
+app.on('second-instance', () => {
+  mainWindow?.show();
+  mainWindow?.focus();
+});
 
 let mainWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let scheduler: SchedulerService | null = null;
+let settings: SettingsStore | null = null;
+let stopPruning: (() => void) | null = null;
 let isQuitting = false;
+
+const getSettings = () => settings?.get() ?? DEFAULT_SETTINGS;
+
+// Started by Windows at sign-in: stay in the tray
+const startHidden = process.argv.includes(START_HIDDEN_ARG);
 
 const createWindow = (): void => {
   const iconPath = app.isPackaged
@@ -26,6 +54,7 @@ const createWindow = (): void => {
     height: 800,
     minWidth: 900,
     minHeight: 600,
+    show: !startHidden,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
@@ -102,9 +131,17 @@ function createTray(): void {
 }
 
 app.on('ready', () => {
+  // Installer events and second copies only quit
+  if (isSquirrelEvent || !isPrimaryInstance) return;
+
   // Initialize database, IPC handlers, and scheduler
   const db = getDatabase();
-  registerIpcHandlers(db);
+  settings = new SettingsStore(db);
+  registerIpcHandlers(db, settings);
+
+  // Keeps the startup entry in line with the setting, e.g. after a development run saved it
+  setStartOnBoot(settings.get().startOnBoot);
+  stopPruning = startRunHistoryPruning(new BackupRunRepository(db), () => getSettings().logRetentionDays);
 
   const backupService = new BackupService(db);
   scheduler = new SchedulerService(db, backupService);
@@ -133,6 +170,7 @@ app.on('activate', () => {
 app.on('before-quit', () => {
   isQuitting = true;
   if (scheduler) scheduler.stopAll();
+  stopPruning?.();
   closeDatabase();
 });
 

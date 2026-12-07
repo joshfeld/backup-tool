@@ -16,25 +16,14 @@ import { BackupService } from './services/backup.service';
 import { validateAbsolutePath } from './utils/paths';
 import { claimJobFolder, getDestinationPath } from './services/job-folder';
 import { getJobNameError } from '../shared/job-name';
-import type { AppSettings } from '../shared/types';
+import { SettingsStore } from './settings';
+import { setStartOnBoot } from './login-item';
 import type Database from 'better-sqlite3';
 import fs from 'fs';
 
 const DUPLICATE_NAME_ERROR = 'Another backup job already has this name';
 
-let defaultSettings: AppSettings = {
-  closeToTray: true,
-  startOnBoot: false,
-  logRetentionDays: 30,
-};
-
-let currentSettings: AppSettings = { ...defaultSettings };
-
-export function getSettings(): AppSettings {
-  return currentSettings;
-}
-
-export function registerIpcHandlers(db: Database.Database): void {
+export function registerIpcHandlers(db: Database.Database, settings = new SettingsStore(db)): void {
   const locationRepo = new LocationRepository(db);
   const jobRepo = new BackupJobRepository(db);
   const runRepo = new BackupRunRepository(db);
@@ -239,12 +228,15 @@ export function registerIpcHandlers(db: Database.Database): void {
   // --- Settings ---
 
   ipcMain.handle(IPC.SETTINGS_GET, async () => {
-    return currentSettings;
+    return settings.get();
   });
 
-  ipcMain.handle(IPC.SETTINGS_UPDATE, async (_event, settings: unknown) => {
-    const parsed = AppSettingsSchema.parse(settings);
-    currentSettings = { ...currentSettings, ...parsed };
-    return currentSettings;
+  // Run history is trimmed on a timer (see run-history.ts), not here, so a value
+  // typed by mistake doesn't delete history at once
+  ipcMain.handle(IPC.SETTINGS_UPDATE, async (_event, changes: unknown) => {
+    const parsed = AppSettingsSchema.parse(changes);
+    const updated = settings.update(parsed);
+    if (parsed.startOnBoot !== undefined) setStartOnBoot(updated.startOnBoot);
+    return updated;
   });
 }
