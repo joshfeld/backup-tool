@@ -4,6 +4,8 @@ import { useBackupStore } from '../../stores/backup.store';
 import { FrequencyPicker } from '../scheduler/FrequencyPicker';
 import { getJobNameError, suggestJobName } from '../../../shared/job-name';
 import { DEFAULT_KEEP_REMOVED_DAYS, KEPT_FILES_DIR } from '../../../shared/destination';
+import { getExclusionsError, SUGGESTED_FILES, SUGGESTED_FOLDERS } from '../../../shared/exclusions';
+import { ExclusionList } from './ExclusionList';
 import type { BackupJob, BackupLocation, SourceType, FrequencyType, FrequencyValue } from '../../../shared/types';
 
 interface BackupFormProps {
@@ -25,6 +27,8 @@ export function BackupForm({ open, onOpenChange, editingJob, locations }: Backup
   const [selectedLocationIds, setSelectedLocationIds] = useState<string[]>([]);
   const [keepRemoved, setKeepRemoved] = useState(true);
   const [keepDays, setKeepDays] = useState(String(DEFAULT_KEEP_REMOVED_DAYS));
+  const [excludeFolders, setExcludeFolders] = useState<string[]>([]);
+  const [excludeFiles, setExcludeFiles] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -38,6 +42,8 @@ export function BackupForm({ open, onOpenChange, editingJob, locations }: Backup
       setSelectedLocationIds(editingJob.locationIds);
       setKeepRemoved(editingJob.keepRemovedDays > 0);
       setKeepDays(String(editingJob.keepRemovedDays > 0 ? editingJob.keepRemovedDays : DEFAULT_KEEP_REMOVED_DAYS));
+      setExcludeFolders(editingJob.excludeFolders ?? []);
+      setExcludeFiles(editingJob.excludeFiles ?? []);
     } else {
       setName('');
       setSourcePath('');
@@ -47,6 +53,8 @@ export function BackupForm({ open, onOpenChange, editingJob, locations }: Backup
       setSelectedLocationIds([]);
       setKeepRemoved(true);
       setKeepDays(String(DEFAULT_KEEP_REMOVED_DAYS));
+      setExcludeFolders([]);
+      setExcludeFiles([]);
     }
     setError(null);
   }, [editingJob, open]);
@@ -91,6 +99,12 @@ export function BackupForm({ open, onOpenChange, editingJob, locations }: Backup
     }
     // File jobs never delete anything, so they keep the default
     const keepRemovedDays = sourceType === 'folder' ? (keepRemoved ? days : 0) : undefined;
+    // File jobs copy their one file, so they skip nothing
+    const exclusions = sourceType === 'folder' ? { excludeFolders, excludeFiles } : {};
+    if (sourceType === 'folder') {
+      const exclusionsError = getExclusionsError({ folders: excludeFolders, files: excludeFiles }, sourcePath.trim());
+      if (exclusionsError) { setError(exclusionsError); return; }
+    }
 
     setSubmitting(true);
     try {
@@ -101,6 +115,7 @@ export function BackupForm({ open, onOpenChange, editingJob, locations }: Backup
           frequencyValue,
           locationIds: selectedLocationIds,
           keepRemovedDays,
+          ...exclusions,
         });
       } else {
         await createJob({
@@ -111,6 +126,7 @@ export function BackupForm({ open, onOpenChange, editingJob, locations }: Backup
           frequencyValue,
           locationIds: selectedLocationIds,
           keepRemovedDays,
+          ...exclusions,
         });
       }
       onOpenChange(false);
@@ -236,6 +252,37 @@ export function BackupForm({ open, onOpenChange, editingJob, locations }: Backup
               onFrequencyTypeChange={setFrequencyType}
               onFrequencyValueChange={setFrequencyValue}
             />
+
+            {/* What a folder job skips */}
+            {sourceType === 'folder' && (
+              <fieldset className="space-y-3">
+                <legend className="text-sm font-medium text-gray-700">Skip</legend>
+                <ExclusionList
+                  id="exclude-folders"
+                  label="Folders"
+                  kind="folder"
+                  values={excludeFolders}
+                  onChange={setExcludeFolders}
+                  suggestions={SUGGESTED_FOLDERS}
+                  placeholder="Name, e.g. node_modules, or a full path"
+                  sourcePath={sourcePath}
+                />
+                <ExclusionList
+                  id="exclude-files"
+                  label="Files"
+                  kind="file"
+                  values={excludeFiles}
+                  onChange={setExcludeFiles}
+                  suggestions={SUGGESTED_FILES}
+                  placeholder="Name or pattern, e.g. *.tmp"
+                  sourcePath={sourcePath}
+                />
+                <p className="text-xs text-gray-400">
+                  Use * and ? as wildcards. A name skips every folder or file with that name, anywhere in the source.
+                  Copies already in the backup stay there; delete them from the backup folder if you don't need them.
+                </p>
+              </fieldset>
+            )}
 
             {/* Deletion protection, for folder jobs, whose mirror deletes and replaces files */}
             {sourceType === 'folder' && (

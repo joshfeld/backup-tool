@@ -10,7 +10,8 @@ import type { BackupJob, BackupLocation, BackupProblem } from '../../src/shared/
 
 const job = (id: string, name: string): BackupJob => ({
   id, name, sourcePath: 'C:\\Data', sourceType: 'folder', frequencyType: 'daily', frequencyValue: { time: '02:00' },
-  isActive: true, lastRunAt: null, nextRunAt: null, locationIds: ['loc-1'], createdAt: '', updatedAt: '',
+  isActive: true, lastRunAt: null, nextRunAt: null, locationIds: ['loc-1'], keepRemovedDays: 30,
+  excludeFolders: [], excludeFiles: [], createdAt: '', updatedAt: '',
 });
 const locations: BackupLocation[] = [
   { id: 'loc-1', name: 'Drive A', path: 'E:\\Backups', isActive: true, createdAt: '', updatedAt: '' },

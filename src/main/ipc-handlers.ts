@@ -17,6 +17,7 @@ import { SchedulerService, getScheduleError } from './services/scheduler.service
 import { validateAbsolutePath } from './utils/paths';
 import { claimJobFolder, getDestinationPath } from './services/job-folder';
 import { getJobNameError } from '../shared/job-name';
+import { getExclusionsError } from '../shared/exclusions';
 import { SettingsStore } from './settings';
 import { setStartOnBoot } from './login-item';
 import { AppUpdater, NOT_READY_ERROR } from './updater';
@@ -147,6 +148,10 @@ export function registerIpcHandlers(db: Database.Database, services: IpcServices
     const scheduleError = getScheduleError(parsed.frequencyType, parsed.frequencyValue);
     if (scheduleError) throw new Error(scheduleError);
 
+    // Full paths to skip must be inside the source
+    const exclusionsError = getExclusionsError({ folders: parsed.excludeFolders, files: parsed.excludeFiles }, parsed.sourcePath);
+    if (exclusionsError) throw new Error(exclusionsError);
+
     const job = jobRepo.create(parsed);
     scheduler?.syncJob(job);
     return jobRepo.findById(job.id);
@@ -175,6 +180,9 @@ export function registerIpcHandlers(db: Database.Database, services: IpcServices
       parsed.frequencyValue !== undefined ? parsed.frequencyValue : existing.frequencyValue
     );
     if (scheduleError) throw new Error(scheduleError);
+
+    const exclusionsError = getExclusionsError({ folders: parsed.excludeFolders, files: parsed.excludeFiles }, existing.sourcePath);
+    if (exclusionsError) throw new Error(exclusionsError);
 
     const result = jobRepo.update(validId, parsed);
     if (!result) throw new Error('Backup job not found');

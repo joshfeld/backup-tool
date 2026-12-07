@@ -70,10 +70,15 @@ export class BackupService extends EventEmitter {
         }
         this.runRepo.setDestPath(run.id, destPath);
 
+        // What the job skips; file jobs copy their one file
+        const exclusions = job.sourceType === 'folder'
+          ? { folders: job.excludeFolders, files: job.excludeFiles }
+          : undefined;
+
         // Move aside what the mirror would delete or overwrite, so it can be got back
         let keepingLog = '';
         if (job.sourceType === 'folder' && job.keepRemovedDays > 0) {
-          const preview = previewRobocopyMirror(job.sourcePath, destPath);
+          const preview = previewRobocopyMirror(job.sourcePath, destPath, exclusions);
           this.activeProcesses.set(run.id, preview.process);
           const plan = await preview.result;
           this.activeProcesses.delete(run.id);
@@ -111,7 +116,8 @@ export class BackupService extends EventEmitter {
               currentFile: progress.currentFile,
               status: 'running',
             });
-          }
+          },
+          exclusions
         );
 
         this.activeProcesses.set(run.id, proc);
