@@ -36,12 +36,33 @@ beforeEach(() => {
     },
     backups: {
       runNow: vi.fn().mockResolvedValue(undefined),
+      isRunning: vi.fn().mockResolvedValue(false),
       list: vi.fn().mockResolvedValue([]),
     },
   };
 });
 
 describe('BackupDetail', () => {
+  const renderDetail = () =>
+    render(<BackupDetail job={mockJob} locations={mockLocations} onBack={() => {}} onEdit={() => {}} onDelete={() => {}} />);
+
+  it("turns Run Now off while the job is running", async () => {
+    (window as any).electronAPI.backups.isRunning.mockResolvedValue(true);
+    renderDetail();
+    const button = await screen.findByRole('button', { name: 'Running…' });
+    expect((button as HTMLButtonElement).disabled).toBe(true);
+    expect((window as any).electronAPI.backups.isRunning).toHaveBeenCalledWith('job-1');
+  });
+
+  it('says why Run Now did nothing, if the job had just started', async () => {
+    (window as any).electronAPI.backups.runNow.mockRejectedValue(
+      new Error("Error invoking remote method 'backup:run-now': Error: This backup is already running")
+    );
+    renderDetail();
+    screen.getByRole('button', { name: 'Run Now' }).click();
+    expect(await screen.findByRole('alert')).toHaveProperty('textContent', 'This backup is already running');
+  });
+
   it('opens the backup folder at a location, and explains why it could not', async () => {
     const openFolder = vi.fn().mockRejectedValue(
       new Error("Error invoking remote method 'backup:open-folder': Error: SSD Backup isn't available. Is its drive connected?")

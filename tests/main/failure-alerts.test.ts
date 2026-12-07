@@ -10,6 +10,7 @@ import { dotBitmap, withCornerDot } from '../../src/main/alert-icons';
 import { BackupService } from '../../src/main/services/backup.service';
 import { registerIpcHandlers } from '../../src/main/ipc-handlers';
 import { IPC } from '../../src/shared/ipc-channels';
+import { JOB_ALREADY_RUNNING } from '../../src/shared/backup-run';
 import type { BackupProblem, BackupProgress, RunStatus } from '../../src/shared/types';
 
 const handlers = vi.hoisted(() => new Map<string, (...args: unknown[]) => Promise<unknown>>());
@@ -271,6 +272,54 @@ describe('BackupService', () => {
     expect(runs.findById(firstRun.id)!.status).toBe('cancelled');
     expect(finished.map((p) => [p.runId === firstRun.id, p.status])).toEqual([[true, 'cancelled'], [false, 'failed']]);
   });
+
+  it('runs a job only once at a time, across all its locations', async () => {
+    const service = new BackupService(db);
+    const job = createJob('Documents', [locA, locB]);
+    const other = createJob('Photos', [locA]);
+    expect(service.isJobRunning(job.id)).toBe(false);
+
+    const execution = service.executeJob(job.id);
+    expect(service.isJobRunning(job.id)).toBe(true);
+    await expect(service.executeJob(job.id)).rejects.toThrow(JOB_ALREADY_RUNNING);
+
+    // Other jobs still run alongside it
+    const otherExecution = service.executeJob(other.id);
+    await vi.waitFor(() => expect(robocopy.runs).toHaveLength(2));
+    robocopy.runs[1].finish(true);
+    await otherExecution;
+
+    // Still running between its locations
+    robocopy.runs[0].finish(true);
+    await vi.waitFor(() => expect(robocopy.runs).toHaveLength(3));
+    await expect(service.executeJob(job.id)).rejects.toThrow(JOB_ALREADY_RUNNING);
+    robocopy.runs[2].finish(false);
+    await execution;
+
+    expect(service.isJobRunning(job.id)).toBe(false);
+    expect(runs.findByJobId(job.id)).toHaveLength(2); // The refused requests made no runs
+    // Once finished, it can run again
+    const again = service.executeJob(job.id);
+    await vi.waitFor(() => expect(robocopy.runs).toHaveLength(4));
+    robocopy.runs[3].finish(true);
+    await vi.waitFor(() => expect(robocopy.runs).toHaveLength(5));
+    robocopy.runs[4].finish(true);
+    await again;
+    expect(runs.findByJobId(job.id)).toHaveLength(4);
+  });
+
+  it('frees the job when running it throws', async () => {
+    const service = new BackupService(db);
+    const job = createJob();
+    vi.spyOn(BackupJobRepository.prototype, 'setLastRunAt').mockImplementationOnce(() => {
+      throw new Error('database is locked');
+    });
+    const execution = service.executeJob(job.id);
+    await vi.waitFor(() => expect(robocopy.runs).toHaveLength(1));
+    robocopy.runs[0].finish(true);
+    await expect(execution).rejects.toThrow('database is locked');
+    expect(service.isJobRunning(job.id)).toBe(false);
+  });
 });
 
 describe('requests from the window', () => {
@@ -289,6 +338,22 @@ describe('requests from the window', () => {
     await call(IPC.RUN_DISMISS, runId);
     expect(onChange).toHaveBeenLastCalledWith([]);
     await expect(call(IPC.RUN_DISMISS, crypto.randomUUID())).rejects.toThrow('not found');
+  });
+
+  it("refuses Run Now while the job is running, and says whether it's running", async () => {
+    const backupService = new BackupService(db);
+    registerIpcHandlers(db, { backupService });
+    const job = createJob();
+    expect(await call(IPC.BACKUP_IS_RUNNING, job.id)).toBe(false);
+
+    await call(IPC.BACKUP_RUN_NOW, job.id);
+    expect(await call(IPC.BACKUP_IS_RUNNING, job.id)).toBe(true);
+    await expect(call(IPC.BACKUP_RUN_NOW, job.id)).rejects.toThrow(JOB_ALREADY_RUNNING);
+
+    await vi.waitFor(() => expect(robocopy.runs).toHaveLength(1));
+    robocopy.runs[0].finish(true);
+    await vi.waitFor(async () => expect(await call(IPC.BACKUP_IS_RUNNING, job.id)).toBe(false));
+    expect(robocopy.runs).toHaveLength(1);
   });
 
   it('updates what needs attention when a job is paused', async () => {

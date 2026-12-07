@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useBackupStore } from '../../stores/backup.store';
 import { Header } from '../layout/Header';
 import { FREQUENCY_LABELS } from '../../lib/constants';
@@ -6,6 +6,7 @@ import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { ProblemList } from '../shared/ProblemList';
 import { useProblemStore } from '../../stores/problem.store';
 import { FOLDER_NOT_CLAIMED, KEPT_FILES_DIR } from '../../../shared/destination';
+import { JOB_ALREADY_RUNNING } from '../../../shared/backup-run';
 import { mainProcessErrorMessage } from '../../hooks/useUpdateStatus';
 import type { BackupJob, BackupLocation, BackupProgress, BackupRun } from '../../../shared/types';
 
@@ -46,15 +47,28 @@ export function BackupDetail({ job, locations, onBack, onEdit, onDelete }: Backu
     }
   };
 
+  // Whether the job is running, so Run Now can't start it a second time
+  const [running, setRunning] = useState(false);
+  const [runNowError, setRunNowError] = useState<string | null>(null);
+  const refreshRunning = useCallback(async () => {
+    try {
+      setRunning(await window.electronAPI.backups.isRunning(job.id));
+    } catch {
+      setRunning(false);
+    }
+  }, [job.id]);
+
   useEffect(() => {
     fetchRunHistory(job.id);
-  }, [job.id, fetchRunHistory]);
+    refreshRunning();
+  }, [job.id, fetchRunHistory, refreshRunning]);
 
   // Subscribe to real-time progress updates
   useEffect(() => {
     const unsubscribe = window.electronAPI.runs.onProgress((progress: BackupProgress) => {
       if (progress.jobId === job.id) {
         handleProgress(progress);
+        refreshRunning();
       }
       // Re-fetch from DB when a run completes/fails to get accurate final state
       if (progress.jobId === job.id && progress.status !== 'running') {
@@ -62,10 +76,16 @@ export function BackupDetail({ job, locations, onBack, onEdit, onDelete }: Backu
       }
     });
     return unsubscribe;
-  }, [job.id, handleProgress, fetchRunHistory]);
+  }, [job.id, handleProgress, fetchRunHistory, refreshRunning]);
 
   const handleRunNow = async () => {
-    await runNow(job.id);
+    setRunNowError(null);
+    try {
+      await runNow(job.id);
+    } catch (err) {
+      setRunNowError(mainProcessErrorMessage(err));
+    }
+    refreshRunning();
     fetchRunHistory(job.id);
   };
 
@@ -119,9 +139,11 @@ export function BackupDetail({ job, locations, onBack, onEdit, onDelete }: Backu
           <div className="flex gap-2">
             <button
               onClick={handleRunNow}
-              className="px-4 py-2 text-sm bg-green-600 text-white rounded-md hover:bg-green-700"
+              disabled={running}
+              title={running ? JOB_ALREADY_RUNNING : undefined}
+              className="px-4 py-2 text-sm bg-green-600 text-white rounded-md hover:bg-green-700 disabled:opacity-60 disabled:hover:bg-green-600"
             >
-              Run Now
+              {running ? 'Running…' : 'Run Now'}
             </button>
             <button
               onClick={onEdit}
@@ -138,6 +160,10 @@ export function BackupDetail({ job, locations, onBack, onEdit, onDelete }: Backu
           </div>
         }
       />
+
+      {runNowError && (
+        <p role="alert" className="mb-4 text-sm text-red-600">{runNowError}</p>
+      )}
 
       {jobProblems.length > 0 && (
         <div className="mb-6">
