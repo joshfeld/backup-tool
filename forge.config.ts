@@ -7,7 +7,7 @@ import { MakerZIP } from '@electron-forge/maker-zip';
 
 // Modules left out of the Vite bundle (and their runtime dependencies), which
 // must be copied into the packaged app.
-const nativeModules = ['better-sqlite3', 'bindings', 'file-uri-to-path'];
+const nativeModules = ['better-sqlite3'];
 const packagedPaths = [
   '/.vite',
   '/package.json',
@@ -26,7 +26,11 @@ const config: ForgeConfig = {
       file !== '/node_modules' &&
       !packagedPaths.some((p) => file === p || file.startsWith(`${p}/`)),
   },
-  rebuildConfig: {},
+  rebuildConfig: {
+    // better-sqlite3 ships a Node-API binary that works with any Electron version.
+    // Rebuilding it would need C++ build tools and isn't necessary.
+    ignoreModules: ['better-sqlite3'],
+  },
   makers: [
     new MakerSquirrel({ setupIcon: 'assets/icon.ico' }),
     new MakerZIP({}, ['darwin']),
