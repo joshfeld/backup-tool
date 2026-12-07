@@ -1,7 +1,7 @@
 import cron from 'node-cron';
 import { BackupJobRepository } from '../database/repositories/backup-job.repo';
 import { BackupService } from './backup.service';
-import { nextCronRun } from './cron-next';
+import { nextCronRun, normalizeCronWeekdays } from './cron-next';
 import type { BackupJob, FrequencyType, FrequencyValue } from '../../shared/types';
 import type Database from 'better-sqlite3';
 
@@ -180,7 +180,8 @@ export function frequencyToCron(
     }
 
     case 'cron':
-      return frequencyValue?.expression ?? null;
+      // Scheduling and the shown next run both use the corrected weekdays
+      return frequencyValue?.expression ? normalizeCronWeekdays(frequencyValue.expression) : null;
 
     default:
       return null;

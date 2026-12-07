@@ -34,6 +34,60 @@ function expandRanges(field: string): string {
   return field;
 }
 
+/** A weekday as 0-7 (0 and 7 both Sunday), from a number or an English name, or null. */
+function weekdayNumber(token: string): number | null {
+  const value = token.trim().toLowerCase();
+  if (/^[0-7]$/.test(value)) return Number(value);
+  const index = WEEKDAYS.indexOf(value);
+  if (index >= 0) return index;
+  const short = SHORT_WEEKDAYS.indexOf(value);
+  return short >= 0 ? short : null;
+}
+
+/** A weekday field as the days it means, e.g. "5-7" as "0,5,6", or null to leave it as it is. */
+function expandWeekdays(field: string): string | null {
+  if (field === '*' || field === '?') return null;
+  const days = new Set<number>();
+  for (const part of field.split(',')) {
+    const match = part.match(/^([^/]+?)(?:\/(\d+))?$/);
+    if (!match) return null;
+    const [, base, stepText] = match;
+    const step = stepText ? Number(stepText) : 1;
+    let first: number | null;
+    let last: number | null;
+    if (base === '*') {
+      [first, last] = [0, 6];
+    } else if (base.includes('-')) {
+      const [from, to, ...rest] = base.split('-');
+      if (rest.length) return null;
+      first = weekdayNumber(from);
+      last = weekdayNumber(to);
+      if (last === 0 && first !== null && first > 0) last = 7; // "mon-sun": Sunday at the end of the week
+    } else {
+      if (stepText) return null; // "1/2" isn't standard; leave it to node-cron
+      first = last = weekdayNumber(base);
+    }
+    if (first === null || last === null || first > last || step < 1) return null;
+    for (let day = first; day <= last; day += step) days.add(day % 7);
+  }
+  return [...days].sort((a, b) => a - b).join(',');
+}
+
+/**
+ * Rewrites an expression's weekday field as a plain list of days 0-6. node-cron
+ * turns 7 (Sunday) into 0 before reading ranges, so "1-7" (Monday to Sunday)
+ * becomes Sunday and Monday only, and "5-7" Sunday to Friday. Fields it can't
+ * read are left for node-cron to accept or refuse.
+ */
+export function normalizeCronWeekdays(expression: string): string {
+  const fields = expression.trim().split(/\s+/);
+  if (fields.length !== 5 && fields.length !== 6) return expression;
+  const weekdays = expandWeekdays(fields[fields.length - 1]);
+  if (weekdays === null) return expression;
+  fields[fields.length - 1] = weekdays;
+  return fields.join(' ');
+}
+
 /** The allowed values for second, minute, hour, day, month and weekday, as node-cron reads them. */
 export function parseCron(expression: string): Set<number>[] {
   let fields = expression.replace(/\s{2,}/g, ' ').trim().split(' ');
