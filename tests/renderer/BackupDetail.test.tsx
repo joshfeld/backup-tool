@@ -54,6 +54,24 @@ describe('BackupDetail', () => {
     expect((window as any).electronAPI.backups.isRunning).toHaveBeenCalledWith('job-1');
   });
 
+  it('stops a running job once the user confirms', async () => {
+    const api = (window as any).electronAPI.backups;
+    api.isRunning.mockResolvedValue(true);
+    api.stop = vi.fn().mockResolvedValue(undefined);
+    renderDetail();
+    (await screen.findByRole('button', { name: 'Stop' })).click();
+    expect(await screen.findByText('Stop this backup?')).toBeTruthy();
+    expect(api.stop).not.toHaveBeenCalled();
+    screen.getByRole('button', { name: 'Stop backup' }).click();
+    await vi.waitFor(() => expect(api.stop).toHaveBeenCalledWith('job-1'));
+  });
+
+  it('offers Stop only while the job is running', async () => {
+    renderDetail();
+    await screen.findByRole('button', { name: 'Run Now' });
+    expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
+  });
+
   it('says why Run Now did nothing, if the job had just started', async () => {
     (window as any).electronAPI.backups.runNow.mockRejectedValue(
       new Error("Error invoking remote method 'backup:run-now': Error: This backup is already running")

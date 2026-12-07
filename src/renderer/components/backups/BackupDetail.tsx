@@ -89,6 +89,18 @@ export function BackupDetail({ job, locations, onBack, onEdit, onDelete }: Backu
     fetchRunHistory(job.id);
   };
 
+  const [confirmStop, setConfirmStop] = useState(false);
+  const handleStop = async () => {
+    setRunNowError(null);
+    try {
+      await window.electronAPI.backups.stop(job.id);
+    } catch (err) {
+      setRunNowError(mainProcessErrorMessage(err));
+    }
+    refreshRunning();
+    fetchRunHistory(job.id);
+  };
+
   const [openBackupError, setOpenBackupError] = useState<{ locationId: string; message: string } | null>(null);
   const openBackup = async (locationId: string) => {
     setOpenBackupError(null);
@@ -145,6 +157,14 @@ export function BackupDetail({ job, locations, onBack, onEdit, onDelete }: Backu
             >
               {running ? 'Running…' : 'Run Now'}
             </button>
+            {running && (
+              <button
+                onClick={() => setConfirmStop(true)}
+                className="px-4 py-2 text-sm border border-red-300 text-red-600 rounded-md hover:bg-red-50"
+              >
+                Stop
+              </button>
+            )}
             <button
               onClick={onEdit}
               className="px-4 py-2 text-sm border border-gray-300 rounded-md hover:bg-gray-50"
@@ -354,6 +374,18 @@ export function BackupDetail({ job, locations, onBack, onEdit, onDelete }: Backu
           )}
         </div>
       )}
+
+      <ConfirmDialog
+        open={confirmStop}
+        onOpenChange={setConfirmStop}
+        title="Stop this backup?"
+        description={'Copying stops straight away, and locations it hasn\'t reached are skipped. ' +
+          'Files already copied stay in the backup, and the next run copies the rest; until then the backup is only partly up to date.' +
+          (job.keepRemovedDays > 0 ? ` Files it had already moved aside stay in ${KEPT_FILES_DIR}.` : '')}
+        confirmLabel="Stop backup"
+        destructive
+        onConfirm={handleStop}
+      />
 
       <ConfirmDialog
         open={confirmClaim}

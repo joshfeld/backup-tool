@@ -18,7 +18,7 @@ import { validateAbsolutePath } from './utils/paths';
 import { claimJobFolder, getDestinationPath } from './services/job-folder';
 import { getJobNameError } from '../shared/job-name';
 import { getExclusionsError } from '../shared/exclusions';
-import { JOB_ALREADY_RUNNING } from '../shared/backup-run';
+import { JOB_ALREADY_RUNNING, JOB_NOT_RUNNING } from '../shared/backup-run';
 import { SettingsStore } from './settings';
 import { setStartOnBoot } from './login-item';
 import { AppUpdater, NOT_READY_ERROR } from './updater';
@@ -31,7 +31,7 @@ const DUPLICATE_NAME_ERROR = 'Another backup job already has this name';
 
 export interface IpcServices {
   settings?: SettingsStore;
-  /** Shared with the scheduler, so Cancel can stop scheduled runs too */
+  /** Shared with the scheduler, so Stop and "already running" cover scheduled runs too */
   backupService?: BackupService;
   /** Kept in step with saved jobs; tests can leave it out */
   scheduler?: SchedulerService;
@@ -217,11 +217,8 @@ export function registerIpcHandlers(db: Database.Database, services: IpcServices
     return backupService.isJobRunning(UuidSchema.parse(id));
   });
 
-  ipcMain.handle(IPC.BACKUP_CANCEL, async (_event, runId: unknown) => {
-    const validId = UuidSchema.parse(runId);
-    const cancelled = backupService.cancelRun(validId);
-    if (!cancelled) throw new Error('No active run found to cancel');
-    return { message: 'Backup run cancelled' };
+  ipcMain.handle(IPC.BACKUP_STOP, async (_event, id: unknown) => {
+    if (!backupService.stopJob(UuidSchema.parse(id))) throw new Error(JOB_NOT_RUNNING);
   });
 
   // The user confirmed that an existing folder a run refused is this job's to mirror into

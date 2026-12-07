@@ -44,8 +44,9 @@ const electronAPI = {
     /** Whether the job is running now, started by hand or by its schedule */
     isRunning: (id: string): Promise<boolean> =>
       ipcRenderer.invoke(IPC.BACKUP_IS_RUNNING, id),
-    cancel: (runId: string): Promise<void> =>
-      ipcRenderer.invoke(IPC.BACKUP_CANCEL, runId),
+    /** Stops the job if it's running, skipping any locations it hadn't reached */
+    stop: (id: string): Promise<void> =>
+      ipcRenderer.invoke(IPC.BACKUP_STOP, id),
     claimFolder: (runId: string): Promise<{ folder: string }> =>
       ipcRenderer.invoke(IPC.BACKUP_CLAIM_FOLDER, runId),
     /** Opens the job's backup at a location in File Explorer */
