@@ -88,7 +88,7 @@ export function UpdateSettings({ autoUpdate, onAutoUpdateChange, saving }: Props
           <div>
             <p className="text-sm text-gray-700">Check for updates automatically</p>
             <p className="text-xs text-gray-400">
-              Checks every few hours and downloads new versions in the background.
+              Checks once a week and downloads new versions in the background.
               They're used the next time the app starts.
             </p>
           </div>

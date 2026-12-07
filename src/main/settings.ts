@@ -9,6 +9,33 @@ export const DEFAULT_SETTINGS: AppSettings = {
   autoUpdate: true,
 };
 
+/**
+ * A value the app keeps for itself in the settings table. Its key isn't a setting,
+ * so the window can't change it and SettingsStore ignores it.
+ */
+export class StoredValue {
+  constructor(private db: Database.Database, private key: string) {
+    if (key in DEFAULT_SETTINGS) throw new Error(`${key} is a setting`);
+  }
+
+  get(): string | null {
+    const row = this.db.prepare('SELECT value FROM settings WHERE key = ?').get(this.key) as { value: string } | undefined;
+    if (!row) return null;
+    try {
+      const value = JSON.parse(row.value);
+      return typeof value === 'string' ? value : null;
+    } catch {
+      return null;
+    }
+  }
+
+  set(value: string): void {
+    this.db
+      .prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
+      .run(this.key, JSON.stringify(value));
+  }
+}
+
 /** App settings, saved in the database so they survive restarts. */
 export class SettingsStore {
   private current: AppSettings;

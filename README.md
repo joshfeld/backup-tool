@@ -53,9 +53,9 @@ Your locations, jobs, run history and settings are stored in `%APPDATA%\Backup T
 
 ### Updates
 
-The installed app checks for a new version a minute after it starts, then every 4 hours, and downloads it in the background. The new version is used the next time the app starts. To use it straight away, choose **Restart to update** in the sidebar or the tray menu. A restart waits until no backup is running.
+The installed app checks for a new version once a week and downloads it in the background. If the app wasn't running when a check was due, it checks a minute after it next starts. The new version is used the next time the app starts. To use it straight away, choose **Restart to update** in the sidebar or the tray menu. A restart waits until no backup is running.
 
-Updates come from the latest published release at [github.com/joshfeld/backup-tool/releases](https://github.com/joshfeld/backup-tool/releases). You can check by hand, or turn automatic checks off, under **Settings > Updates**. Copies run with `npm start` don't update.
+Updates come from the latest published release at [github.com/joshfeld/backup-tool/releases](https://github.com/joshfeld/backup-tool/releases). Under **Settings > Updates** you can choose **Check for updates** at any time, or turn automatic checks off. Copies run with `npm start` don't update.
 
 ## Development
 

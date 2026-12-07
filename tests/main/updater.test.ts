@@ -151,35 +151,96 @@ describe('AppUpdater', () => {
     beforeEach(() => vi.useFakeTimers());
     afterEach(() => vi.useRealTimers());
 
-    it('checks after the first delay, then at each interval, while enabled', () => {
-      let enabled = true;
-      const updater = createUpdater();
-      const stop = updater.startAutomaticChecks(() => enabled, 60_000, 3_600_000);
+    const MINUTE = 60_000;
+    const HOUR = 60 * MINUTE;
+    const DAY = 24 * HOUR;
+    const weekly = (enabled: () => boolean = () => true) => ({
+      enabled, firstDelayMs: MINUTE, tickMs: HOUR, intervalMs: 7 * DAY, retryMs: DAY,
+    });
+    const memoryStore = (value: string | null = null) => ({
+      get: () => value,
+      set: vi.fn((next: string) => {
+        value = next;
+      }),
+    });
+    const checks = () => autoUpdater.checkForUpdates.mock.calls.length;
 
-      vi.advanceTimersByTime(59_999);
-      expect(autoUpdater.checkForUpdates).toHaveBeenCalledTimes(0);
+    it('checks soon after starting when it never has, then once a week', () => {
+      const store = memoryStore();
+      createUpdater({ lastCheckStore: store }).startAutomaticChecks(weekly());
+
+      vi.advanceTimersByTime(MINUTE - 1);
+      expect(checks()).toBe(0);
       vi.advanceTimersByTime(1);
-      expect(autoUpdater.checkForUpdates).toHaveBeenCalledTimes(1);
-
+      expect(checks()).toBe(1);
       autoUpdater.emit('update-not-available');
-      vi.advanceTimersByTime(3_600_000);
-      expect(autoUpdater.checkForUpdates).toHaveBeenCalledTimes(2);
+      expect(store.set).toHaveBeenCalledWith(new Date().toISOString());
 
+      vi.advanceTimersByTime(7 * DAY - HOUR);
+      expect(checks()).toBe(1);
+      vi.advanceTimersByTime(HOUR);
+      expect(checks()).toBe(2);
+    });
+
+    it('waits out the week since the last check after a restart', () => {
+      const lastCheck = new Date(Date.now() - 3 * DAY).toISOString();
+      const updater = createUpdater({ lastCheckStore: memoryStore(lastCheck) });
+      expect(updater.getStatus().lastChecked).toBe(lastCheck);
+      updater.startAutomaticChecks(weekly());
+
+      // Looks happen a minute after starting, then hourly from there
+      vi.advanceTimersByTime(4 * DAY - HOUR + MINUTE);
+      expect(checks()).toBe(0);
+      vi.advanceTimersByTime(HOUR);
+      expect(checks()).toBe(1);
+    });
+
+    it('counts a check made by hand', () => {
+      const updater = createUpdater({ lastCheckStore: memoryStore() });
+      updater.check();
       autoUpdater.emit('update-not-available');
-      enabled = false;
-      vi.advanceTimersByTime(3_600_000);
-      expect(autoUpdater.checkForUpdates).toHaveBeenCalledTimes(2);
+      updater.startAutomaticChecks(weekly());
+      vi.advanceTimersByTime(6 * DAY);
+      expect(checks()).toBe(1);
+    });
+
+    it('tries a failed check again a day later', () => {
+      createUpdater({ lastCheckStore: memoryStore() }).startAutomaticChecks(weekly());
+      vi.advanceTimersByTime(MINUTE);
+      autoUpdater.emit('error', new Error('offline'));
+      vi.advanceTimersByTime(DAY - HOUR);
+      expect(checks()).toBe(1);
+      vi.advanceTimersByTime(HOUR);
+      expect(checks()).toBe(2);
+    });
+
+    it('checks when the last check is dated in the future, after the clock changed', () => {
+      const future = new Date(Date.now() + 30 * DAY).toISOString();
+      createUpdater({ lastCheckStore: memoryStore(future) }).startAutomaticChecks(weekly());
+      vi.advanceTimersByTime(MINUTE);
+      expect(checks()).toBe(1);
+    });
+
+    it('checks only while turned on, and stops when told to', () => {
+      let enabled = false;
+      const stop = createUpdater().startAutomaticChecks(weekly(() => enabled));
+      vi.advanceTimersByTime(DAY);
+      expect(checks()).toBe(0);
 
       enabled = true;
+      vi.advanceTimersByTime(HOUR);
+      expect(checks()).toBe(1);
+
+      autoUpdater.emit('update-not-available');
       stop();
-      vi.advanceTimersByTime(10 * 3_600_000);
-      expect(autoUpdater.checkForUpdates).toHaveBeenCalledTimes(2);
+      vi.advanceTimersByTime(30 * DAY);
+      expect(checks()).toBe(1);
     });
 
     it('never checks where updates are unsupported', () => {
-      createUpdater({ supported: false }).startAutomaticChecks(() => true, 1, 1);
-      vi.advanceTimersByTime(10_000);
-      expect(autoUpdater.checkForUpdates).not.toHaveBeenCalled();
+      createUpdater({ supported: false }).startAutomaticChecks(weekly());
+      vi.advanceTimersByTime(30 * DAY);
+      expect(checks()).toBe(0);
     });
   });
 });

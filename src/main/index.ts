@@ -7,17 +7,23 @@ import { BackupService } from './services/backup.service';
 import { SchedulerService } from './services/scheduler.service';
 import { startRunHistoryPruning } from './services/run-history';
 import { BackupRunRepository } from './database/repositories/backup-run.repo';
-import { SettingsStore, DEFAULT_SETTINGS } from './settings';
+import { SettingsStore, StoredValue, DEFAULT_SETTINGS } from './settings';
 import { setStartOnBoot, START_HIDDEN_ARG } from './login-item';
 import { applyContentSecurityPolicy, denyAllPermissions, lockDownWebContents } from './web-security';
 import { AppUpdater } from './updater';
 import { IPC } from '../shared/ipc-channels';
 import { pathToFileURL } from 'url';
 
-// Updates are checked shortly after starting, then every few hours. Right after
-// installing, Squirrel is still busy, so the first check waits longer.
-const FIRST_UPDATE_CHECK_MS = process.argv.includes('--squirrel-firstrun') ? 10 * 60_000 : 60_000;
-const UPDATE_CHECK_INTERVAL_MS = 4 * 60 * 60_000;
+// Updates are checked once a week. The app looks whether a check is due shortly
+// after starting, then hourly. Right after installing, Squirrel is still busy, so
+// the first look waits longer. A failed check is tried again a day later.
+const HOUR_MS = 60 * 60_000;
+const UPDATE_SCHEDULE = {
+  firstDelayMs: process.argv.includes('--squirrel-firstrun') ? 10 * 60_000 : 60_000,
+  tickMs: HOUR_MS,
+  intervalMs: 7 * 24 * HOUR_MS,
+  retryMs: 24 * HOUR_MS,
+};
 
 // Don't leave a startup entry pointing at an uninstalled app
 if (process.argv[1] === '--squirrel-uninstall') {
@@ -153,7 +159,7 @@ function updateTrayMenu(): void {
   ]));
 }
 
-function createUpdater(backupService: BackupService): AppUpdater {
+function createUpdater(backupService: BackupService, lastCheckStore: StoredValue): AppUpdater {
   // Only the copy the installer put in place can update itself
   const updateExe = path.resolve(path.dirname(process.execPath), '..', 'Update.exe');
   return new AppUpdater({
@@ -162,6 +168,7 @@ function createUpdater(backupService: BackupService): AppUpdater {
     supported: process.platform === 'win32' && app.isPackaged && fs.existsSync(updateExe),
     currentVersion: app.getVersion(),
     isBusy: () => backupService.hasActiveRuns(),
+    lastCheckStore,
     beforeInstall: () => {
       isQuitting = true; // So closing the window quits instead of hiding it in the tray
     },
@@ -183,13 +190,9 @@ app.on('ready', () => {
   settings = new SettingsStore(db);
   const backupService = new BackupService(db);
   scheduler = new SchedulerService(db, backupService);
-  updater = createUpdater(backupService);
+  updater = createUpdater(backupService, new StoredValue(db, 'lastUpdateCheck'));
   registerIpcHandlers(db, { settings, backupService, scheduler, updater });
-  stopUpdateChecks = updater.startAutomaticChecks(
-    () => getSettings().autoUpdate,
-    FIRST_UPDATE_CHECK_MS,
-    UPDATE_CHECK_INTERVAL_MS
-  );
+  stopUpdateChecks = updater.startAutomaticChecks({ ...UPDATE_SCHEDULE, enabled: () => getSettings().autoUpdate });
 
   // Keeps the startup entry in line with the setting, e.g. after a development run saved it
   setStartOnBoot(settings.get().startOnBoot);

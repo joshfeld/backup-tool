@@ -4,7 +4,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { runMigrations } from '../../src/main/database/migrations/runner';
-import { SettingsStore, DEFAULT_SETTINGS } from '../../src/main/settings';
+import { SettingsStore, StoredValue, DEFAULT_SETTINGS } from '../../src/main/settings';
 import { getLoginItemTarget, setStartOnBoot } from '../../src/main/login-item';
 import { startRunHistoryPruning } from '../../src/main/services/run-history';
 import { LocationRepository } from '../../src/main/database/repositories/location.repo';
@@ -61,6 +61,29 @@ describe('SettingsStore', () => {
     save.run('startOnBoot', 'true');
     save.run('somethingElse', '1');
     expect(new SettingsStore(db).get()).toEqual({ ...DEFAULT_SETTINGS, startOnBoot: true });
+  });
+});
+
+describe('StoredValue', () => {
+  it('keeps a value across restarts, apart from the settings', () => {
+    expect(new StoredValue(db, 'lastUpdateCheck').get()).toBeNull();
+    new StoredValue(db, 'lastUpdateCheck').set('2026-12-07T05:00:00.000Z');
+    expect(new StoredValue(db, 'lastUpdateCheck').get()).toBe('2026-12-07T05:00:00.000Z');
+    expect(new SettingsStore(db).get()).toEqual(DEFAULT_SETTINGS);
+  });
+
+  it('cannot be changed through the settings', () => {
+    new SettingsStore(db).update({ lastUpdateCheck: '2999-01-01T00:00:00.000Z' });
+    expect(new StoredValue(db, 'lastUpdateCheck').get()).toBeNull();
+  });
+
+  it('refuses a key that is a setting', () => {
+    expect(() => new StoredValue(db, 'autoUpdate')).toThrow();
+  });
+
+  it('reads an unreadable value as missing', () => {
+    db.prepare('INSERT INTO settings (key, value) VALUES (?, ?)').run('lastUpdateCheck', 'not json');
+    expect(new StoredValue(db, 'lastUpdateCheck').get()).toBeNull();
   });
 });
 
