@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useUIStore } from '../../stores/ui.store';
+import { useProblemStore } from '../../stores/problem.store';
 import { useUpdateStatus, mainProcessErrorMessage } from '../../hooks/useUpdateStatus';
 import type { AppView } from '../../../shared/types';
 
@@ -12,6 +13,7 @@ const navItems: { view: AppView; label: string; icon: string }[] = [
 
 export function Sidebar() {
   const { activeView, setActiveView } = useUIStore();
+  const problemCount = useProblemStore((state) => state.problems.length);
 
   return (
     <aside className="w-56 bg-gray-900 text-white flex flex-col">
@@ -31,6 +33,14 @@ export function Sidebar() {
           >
             <span>{item.icon}</span>
             <span>{item.label}</span>
+            {item.view === 'dashboard' && problemCount > 0 && (
+              <span
+                className="ml-auto min-w-5 px-1.5 rounded-full bg-red-600 text-white text-xs text-center"
+                title={problemCount === 1 ? '1 backup needs attention' : `${problemCount} backups need attention`}
+              >
+                {problemCount}
+              </span>
+            )}
           </button>
         ))}
       </nav>

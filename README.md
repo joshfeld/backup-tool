@@ -9,6 +9,7 @@ A Windows desktop app that backs up files and folders to local or network drives
 - **Incremental copying**: `robocopy` copies only new or changed files
 - **Scheduling**: run jobs manually, every few hours, daily, weekly, monthly, or with a custom cron expression. Jobs missed while the app was closed run when it next starts
 - **Live progress and run history**: file and byte counts, the full `robocopy` log, and the destination of every run
+- **Failure alerts**: a Windows notification when a backup fails, and failed backups listed on the dashboard until they next succeed
 - **System tray**: closing the window keeps the app running in the tray, so scheduled backups still happen
 - **Start when you sign in**: optionally start the installed app in the tray when you sign in to Windows
 - **History cleanup**: run history older than a set number of days (30 by default) is removed automatically
@@ -24,6 +25,15 @@ To keep a mirror from deleting anything it shouldn't, each folder job only ever 
 - A job refuses to run into a folder that already exists and wasn't created by it. If that folder really is meant for the job, open the refused run in the job's run history and choose **Use this folder**. You'll be warned that anything else in it will be deleted on each run.
 - A job never runs into another job's folder, or into a folder that is or contains another backup location.
 - Job names must be valid, unique Windows folder names. Renaming a job starts a new folder, and the old one is left where it is.
+
+**When a backup fails**, the app shows it in several places until it's dealt with:
+
+- A Windows notification, if the app isn't in front at the time. Clicking it opens the job. Failures within a couple of seconds of each other share one notification. Turn notifications off under **Settings**.
+- A **needs attention** list on the dashboard, with what went wrong, and a count next to **Dashboard** in the sidebar.
+- A red dot on the tray icon and the taskbar button, and a **Backups Need Attention** item in the tray menu.
+- A **Last run failed** label on the job, and the failure at the top of its page.
+
+A failure clears when the next backup of that job to that location succeeds. You can also choose **Dismiss** to hide it until a backup fails again. Failures of paused jobs, or at turned-off locations, aren't listed.
 
 **File jobs copy a single file** into the location's top folder. They never delete anything, but they overwrite a file with the same name there.
 

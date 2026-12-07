@@ -98,6 +98,23 @@ export function Settings() {
                 className="rounded border-gray-300 h-4 w-4"
               />
             </label>
+
+            <label className="flex items-center justify-between cursor-pointer">
+              <div>
+                <p className="text-sm text-gray-700">Notify me when a backup fails</p>
+                <p className="text-xs text-gray-400">
+                  Shows a Windows notification when a backup fails while the app isn't in front.
+                  Failed backups always show on the dashboard and on the tray icon.
+                </p>
+              </div>
+              <input
+                type="checkbox"
+                checked={settings.notifyOnFailure}
+                onChange={(e) => updateSetting({ notifyOnFailure: e.target.checked })}
+                disabled={saving}
+                className="rounded border-gray-300 h-4 w-4"
+              />
+            </label>
           </div>
         </div>
 

@@ -68,4 +68,5 @@ export const AppSettingsSchema = z.object({
   startOnBoot: z.boolean().optional(),
   logRetentionDays: z.number().int().min(1).max(365).optional(),
   autoUpdate: z.boolean().optional(),
+  notifyOnFailure: z.boolean().optional(),
 });

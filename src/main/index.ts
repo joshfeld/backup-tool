@@ -1,4 +1,5 @@
-import { app, autoUpdater, BrowserWindow, Tray, Menu, nativeImage, session } from 'electron';
+import { app, autoUpdater, BrowserWindow, Tray, Menu, nativeImage, Notification, session } from 'electron';
+import type { NativeImage } from 'electron';
 import fs from 'fs';
 import path from 'path';
 import { getDatabase, closeDatabase } from './database/connection';
@@ -11,6 +12,9 @@ import { SettingsStore, StoredValue, DEFAULT_SETTINGS } from './settings';
 import { setStartOnBoot, START_HIDDEN_ARG } from './login-item';
 import { applyContentSecurityPolicy, denyAllPermissions, lockDownWebContents } from './web-security';
 import { AppUpdater } from './updater';
+import { FailureAlerts, type FailureNotice } from './failure-alerts';
+import { dotBitmap, withCornerDot } from './alert-icons';
+import type { BackupProgress } from '../shared/types';
 import { IPC } from '../shared/ipc-channels';
 import { pathToFileURL } from 'url';
 
@@ -42,10 +46,7 @@ const isPrimaryInstance = isSquirrelEvent || app.requestSingleInstanceLock();
 if (!isPrimaryInstance) {
   app.quit();
 }
-app.on('second-instance', () => {
-  mainWindow?.show();
-  mainWindow?.focus();
-});
+app.on('second-instance', () => showWindow());
 
 let mainWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
@@ -54,6 +55,9 @@ let settings: SettingsStore | null = null;
 let stopPruning: (() => void) | null = null;
 let updater: AppUpdater | null = null;
 let stopUpdateChecks: (() => void) | null = null;
+let alerts: FailureAlerts | null = null;
+let trayIcon: NativeImage | null = null;
+let problemCount = 0;
 let isQuitting = false;
 
 const getSettings = () => settings?.get() ?? DEFAULT_SETTINGS;
@@ -61,11 +65,29 @@ const getSettings = () => settings?.get() ?? DEFAULT_SETTINGS;
 // Started by Windows at sign-in: stay in the tray
 const startHidden = process.argv.includes(START_HIDDEN_ARG);
 
-const createWindow = (): void => {
-  const iconPath = app.isPackaged
-    ? path.join(process.resourcesPath, 'assets/icon.png')
-    : path.join(app.getAppPath(), 'assets/icon.png');
+const iconPath = app.isPackaged
+  ? path.join(process.resourcesPath, 'assets/icon.png')
+  : path.join(app.getAppPath(), 'assets/icon.png');
 
+/** The window, unless it was closed and destroyed rather than hidden in the tray. */
+function liveWindow(): BrowserWindow | null {
+  return mainWindow && !mainWindow.isDestroyed() ? mainWindow : null;
+}
+
+/** Shows the window, opening a new one if it was closed. */
+function showWindow(): void {
+  let win = liveWindow();
+  if (!win) {
+    if (!app.isReady() || isQuitting) return;
+    createWindow();
+    win = liveWindow();
+  }
+  if (win?.isMinimized()) win.restore();
+  win?.show();
+  win?.focus();
+}
+
+const createWindow = (): void => {
   mainWindow = new BrowserWindow({
     icon: iconPath,
     width: 1200,
@@ -95,8 +117,16 @@ const createWindow = (): void => {
     }
   });
 
+  const win = mainWindow;
+  // E.g. closed while not set to minimize to the tray, or by the page itself
+  win.on('closed', () => {
+    if (mainWindow === win) mainWindow = null;
+  });
+
   // Load the renderer
-  mainWindow.loadURL(appUrl);
+  win.loadURL(appUrl);
+  // A hidden window has no taskbar button, so the marker is set again each time it's shown
+  win.on('show', () => showAttention(problemCount));
 };
 
 // The app's own page, the only one its window may show
@@ -109,20 +139,52 @@ app.on('web-contents-created', (_event, contents) => {
 });
 
 function createTray(): void {
-  const iconPath = app.isPackaged
-    ? path.join(process.resourcesPath, 'assets/icon.png')
-    : path.join(app.getAppPath(), 'assets/icon.png');
-  const icon = nativeImage.createFromPath(iconPath).resize({ width: 16, height: 16 });
-
-  tray = new Tray(icon);
-  tray.setToolTip('Backup Tool');
-  updateTrayMenu();
+  trayIcon = nativeImage.createFromPath(iconPath).resize({ width: 16, height: 16 });
+  tray = new Tray(trayIcon);
+  showAttention(problemCount);
 
   // Double-click tray icon to show window
-  tray.on('double-click', () => {
-    mainWindow?.show();
-    mainWindow?.focus();
-  });
+  tray.on('double-click', showWindow);
+}
+
+/** Marks the tray and taskbar icons, and says so in the tray, while backups need attention. */
+function showAttention(count: number): void {
+  problemCount = count;
+  const description = count === 1 ? '1 backup needs attention' : `${count} backups need attention`;
+  if (tray && trayIcon) {
+    const { width, height } = trayIcon.getSize();
+    tray.setImage(count > 0
+      ? nativeImage.createFromBitmap(withCornerDot(trayIcon.toBitmap(), width, height), { width, height })
+      : trayIcon);
+    tray.setToolTip(count > 0 ? `Backup Tool: ${description}` : 'Backup Tool');
+  }
+  liveWindow()?.setOverlayIcon(
+    count > 0 ? nativeImage.createFromBitmap(dotBitmap(16), { width: 16, height: 16 }) : null,
+    count > 0 ? description : ''
+  );
+  updateTrayMenu();
+}
+
+/** Opens a job's page, or the dashboard when jobId is null. */
+function openJob(jobId: string | null): void {
+  showWindow();
+  const win = liveWindow();
+  if (!win) return;
+  // A window opened just now must finish loading before it can be told
+  if (win.webContents.isLoading()) win.webContents.once('did-finish-load', () => win.webContents.send(IPC.OPEN_JOB, jobId));
+  else win.webContents.send(IPC.OPEN_JOB, jobId);
+}
+
+// Notifications only work while referenced, so their click handlers aren't lost
+const shownNotifications = new Set<Notification>();
+
+function showFailureNotice(notice: FailureNotice): void {
+  if (!Notification.isSupported()) return;
+  const notification = new Notification({ title: notice.title, body: notice.body, icon: iconPath });
+  shownNotifications.add(notification);
+  notification.on('click', () => openJob(notice.jobId));
+  notification.on('close', () => shownNotifications.delete(notification));
+  notification.show();
 }
 
 function updateTrayMenu(): void {
@@ -131,11 +193,14 @@ function updateTrayMenu(): void {
   tray.setContextMenu(Menu.buildFromTemplate([
     {
       label: 'Show Window',
-      click: () => {
-        mainWindow?.show();
-        mainWindow?.focus();
-      },
+      click: showWindow,
     },
+    ...(problemCount > 0
+      ? [{
+          label: problemCount === 1 ? '1 Backup Needs Attention' : `${problemCount} Backups Need Attention`,
+          click: () => openJob(null),
+        }]
+      : []),
     ...(updateReady
       ? [{
           label: 'Restart to Update',
@@ -191,7 +256,29 @@ app.on('ready', () => {
   const backupService = new BackupService(db);
   scheduler = new SchedulerService(db, backupService);
   updater = createUpdater(backupService, new StoredValue(db, 'lastUpdateCheck'));
-  registerIpcHandlers(db, { settings, backupService, scheduler, updater });
+  alerts = new FailureAlerts({
+    runRepo: new BackupRunRepository(db),
+    enabled: () => getSettings().notifyOnFailure,
+    isAppInFront: () => {
+      const win = liveWindow();
+      return !!win && win.isVisible() && !win.isMinimized() && win.isFocused();
+    },
+    notify: showFailureNotice,
+    onChange: (problems) => {
+      for (const win of BrowserWindow.getAllWindows()) win.webContents.send(IPC.PROBLEMS_CHANGED, problems);
+      showAttention(problems.length);
+    },
+  });
+  backupService.on('run-finished', (progress: BackupProgress) => {
+    if (isQuitting) return; // The database closes as the app quits
+    try {
+      alerts?.runFinished(progress);
+    } catch (err) {
+      console.error('Could not report a finished backup:', err);
+    }
+  });
+  registerIpcHandlers(db, { settings, backupService, scheduler, updater, alerts });
+  problemCount = alerts.getProblems().length;
   stopUpdateChecks = updater.startAutomaticChecks({ ...UPDATE_SCHEDULE, enabled: () => getSettings().autoUpdate });
 
   // Keeps the startup entry in line with the setting, e.g. after a development run saved it
@@ -212,24 +299,19 @@ app.on('window-all-closed', () => {
   }
 });
 
-app.on('activate', () => {
-  if (BrowserWindow.getAllWindows().length === 0) {
-    createWindow();
-  } else {
-    mainWindow?.show();
-  }
-});
+app.on('activate', () => showWindow());
 
 app.on('before-quit', () => {
   isQuitting = true;
   if (scheduler) scheduler.stopAll();
   stopPruning?.();
   stopUpdateChecks?.();
+  alerts?.stop();
   closeDatabase();
 });
 
 export function getMainWindow(): BrowserWindow | null {
-  return mainWindow;
+  return liveWindow();
 }
 
 // Vite dev server URL and window name declarations

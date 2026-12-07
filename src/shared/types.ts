@@ -49,6 +49,17 @@ export interface BackupRun {
   destPath: string | null;
 }
 
+/** A job whose latest finished run to a location failed, and that hasn't been dismissed */
+export interface BackupProblem {
+  runId: string;
+  jobId: string;
+  jobName: string;
+  locationId: string;
+  locationName: string;
+  failedAt: string;
+  message: string;
+}
+
 export interface CreateLocationDto {
   name: string;
   path: string;
@@ -94,6 +105,7 @@ export interface AppSettings {
   startOnBoot: boolean;
   logRetentionDays: number;
   autoUpdate: boolean;
+  notifyOnFailure: boolean;
 }
 
 export type UpdateState =

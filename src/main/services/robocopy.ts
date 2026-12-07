@@ -73,6 +73,25 @@ export function buildRobocopyArgs(
   ];
 }
 
+/**
+ * Says why robocopy failed. It reports errors in its normal output, as a line like
+ * "2026/12/07 10:26:14 ERROR 2 (0x00000002) Accessing Source Directory C:\Data\"
+ * followed by Windows' description, e.g. "The system cannot find the file specified."
+ */
+export function describeRobocopyError(stdout: string, stderr: string, exitCode: number): string {
+  const lines = stdout.split(/\r?\n/).map((l) => l.trim());
+  const errorAt = lines.findIndex((l) => /\bERROR \d+ \(0x[0-9a-f]+\) /i.test(l));
+  if (errorAt >= 0) {
+    const action = lines[errorAt].replace(/^.*?\bERROR \d+ \(0x[0-9a-f]+\) /i, '').trim();
+    const reason = lines.slice(errorAt + 1).find(Boolean);
+    return reason && !/^(\d{4}\/|Waiting|ERROR)/i.test(reason) ? `${action}: ${reason}` : action;
+  }
+  if (stderr.trim()) return stderr.trim();
+  if (exitCode >= 16) return `Robocopy couldn't copy anything (exit code ${exitCode})`;
+  if (exitCode >= 8) return `Some files couldn't be copied (exit code ${exitCode})`;
+  return `Robocopy exited with code ${exitCode}`;
+}
+
 export function spawnRobocopy(
   sourcePath: string,
   destPath: string,
@@ -144,7 +163,7 @@ export function spawnRobocopy(
         filesCopied,
         bytesCopied,
         success,
-        errorMessage: success ? null : (stderrOutput || `Robocopy exited with code ${exitCode}`),
+        errorMessage: success ? null : describeRobocopyError(stdoutOutput, stderrOutput, exitCode),
         outputLog,
       });
     });
