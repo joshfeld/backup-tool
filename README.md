@@ -114,7 +114,15 @@ npm start
 
 ### Releasing a new version
 
-1. Bump the version. This commits the change and tags it, e.g. `v1.0.1`:
+`main` only takes changes through pull requests, so the version change goes through one too.
+
+1. From an up-to-date `main`, start a branch for the release:
+
+   ```bash
+   git switch -c release-1.0.1
+   ```
+
+2. Bump the version. This commits the change and tags it, e.g. `v1.0.1`:
 
    ```bash
    npm version patch
@@ -122,13 +130,15 @@ npm start
 
    Use `minor` or `major` for bigger changes.
 
-2. Push the commit and the tag:
+3. Push the branch and the tag. The tag starts the **Release** workflow:
 
    ```bash
-   git push --follow-tags
+   git push -u origin release-1.0.1 --follow-tags
    ```
 
-3. The **Release** workflow tests the app, builds the installer, and uploads it to a draft release. When it finishes, open the draft under **Releases** on GitHub, check the notes, and choose **Publish release**.
+4. Open a pull request for the branch and merge it, so `main` has the new version.
+
+5. The **Release** workflow tests the app, builds the installer, and uploads it to a draft release. When it finishes, open the draft under **Releases** on GitHub, check the notes, and choose **Publish release**.
 
 Installed apps only see published releases, so nothing changes for them until the last step. Don't delete or rename `RELEASES` or the `.nupkg` file in a release: that's what the app updates from.
 
