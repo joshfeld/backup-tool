@@ -93,4 +93,23 @@ export interface AppSettings {
   closeToTray: boolean;
   startOnBoot: boolean;
   logRetentionDays: number;
+  autoUpdate: boolean;
+}
+
+export type UpdateState =
+  | 'unsupported' // Development runs and anything not installed by the installer
+  | 'idle'
+  | 'checking'
+  | 'downloading'
+  | 'up-to-date'
+  | 'ready' // Downloaded, used from the next start
+  | 'error';
+
+export interface UpdateStatus {
+  state: UpdateState;
+  currentVersion: string;
+  /** The version downloaded and waiting for a restart */
+  readyVersion: string | null;
+  lastChecked: string | null;
+  error: string | null;
 }

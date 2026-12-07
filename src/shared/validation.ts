@@ -67,4 +67,5 @@ export const AppSettingsSchema = z.object({
   closeToTray: z.boolean().optional(),
   startOnBoot: z.boolean().optional(),
   logRetentionDays: z.number().int().min(1).max(365).optional(),
+  autoUpdate: z.boolean().optional(),
 });

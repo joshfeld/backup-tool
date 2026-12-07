@@ -4,6 +4,7 @@ import { VitePlugin } from '@electron-forge/plugin-vite';
 import { FuseV1Options, FuseVersion } from '@electron/fuses';
 import { MakerSquirrel } from '@electron-forge/maker-squirrel';
 import { MakerZIP } from '@electron-forge/maker-zip';
+import { PublisherGitHub } from '@electron-forge/publisher-github';
 
 // Modules left out of the Vite bundle (and their runtime dependencies), which
 // must be copied into the packaged app.
@@ -43,6 +44,17 @@ const config: ForgeConfig = {
       copyright: `Copyright © ${new Date().getFullYear()} joshfeld`,
     }),
     new MakerZIP({}, ['darwin']),
+  ],
+  publishers: [
+    // Uploads the installer and the files the app updates from (RELEASES and the
+    // .nupkg) to a draft release named v<version>. Installed apps only see it
+    // once it is published on GitHub.
+    new PublisherGitHub({
+      repository: { owner: 'joshfeld', name: 'backup-tool' },
+      draft: true,
+      prerelease: false,
+      generateReleaseNotes: true,
+    }),
   ],
   plugins: [
     new VitePlugin({

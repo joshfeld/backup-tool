@@ -11,6 +11,7 @@ import type {
   BackupProgress,
   AppSettings,
   SourceType,
+  UpdateStatus,
 } from '../shared/types';
 
 const electronAPI = {
@@ -66,6 +67,21 @@ const electronAPI = {
       ipcRenderer.invoke(IPC.SETTINGS_GET),
     update: (settings: Partial<AppSettings>): Promise<AppSettings> =>
       ipcRenderer.invoke(IPC.SETTINGS_UPDATE, settings),
+  },
+  updates: {
+    status: (): Promise<UpdateStatus> =>
+      ipcRenderer.invoke(IPC.UPDATE_STATUS),
+    check: (): Promise<UpdateStatus> =>
+      ipcRenderer.invoke(IPC.UPDATE_CHECK),
+    install: (): Promise<void> =>
+      ipcRenderer.invoke(IPC.UPDATE_INSTALL),
+    onChange: (callback: (status: UpdateStatus) => void): (() => void) => {
+      const handler = (_event: Electron.IpcRendererEvent, status: UpdateStatus) => callback(status);
+      ipcRenderer.on(IPC.UPDATE_CHANGED, handler);
+      return () => {
+        ipcRenderer.removeListener(IPC.UPDATE_CHANGED, handler);
+      };
+    },
   },
 };
 

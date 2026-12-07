@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Header } from '../layout/Header';
+import { UpdateSettings } from './UpdateSettings';
 import type { AppSettings } from '../../../shared/types';
 
 export function Settings() {
@@ -123,6 +124,12 @@ export function Settings() {
             Older runs are removed within an hour of a change, and while the app is running.
           </p>
         </div>
+
+        <UpdateSettings
+          autoUpdate={settings.autoUpdate}
+          onAutoUpdateChange={(enabled) => updateSetting({ autoUpdate: enabled })}
+          saving={saving}
+        />
       </div>
     </div>
   );

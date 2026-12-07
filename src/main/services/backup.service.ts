@@ -130,6 +130,11 @@ export class BackupService {
     this.jobRepo.setLastRunAt(jobId, new Date().toISOString());
   }
 
+  /** True while robocopy is copying for any run */
+  hasActiveRuns(): boolean {
+    return this.activeProcesses.size > 0;
+  }
+
   cancelRun(runId: string): boolean {
     const proc = this.activeProcesses.get(runId);
     if (proc) {
