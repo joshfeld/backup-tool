@@ -45,6 +45,9 @@ const electronAPI = {
       ipcRenderer.invoke(IPC.BACKUP_CANCEL, runId),
     claimFolder: (runId: string): Promise<{ folder: string }> =>
       ipcRenderer.invoke(IPC.BACKUP_CLAIM_FOLDER, runId),
+    /** Opens the job's backup at a location in File Explorer */
+    openFolder: (jobId: string, locationId: string): Promise<void> =>
+      ipcRenderer.invoke(IPC.BACKUP_OPEN_FOLDER, jobId, locationId),
   },
   runs: {
     history: (jobId: string): Promise<BackupRun[]> =>

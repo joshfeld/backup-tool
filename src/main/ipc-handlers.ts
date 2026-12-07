@@ -295,15 +295,30 @@ export function registerIpcHandlers(db: Database.Database, services: IpcServices
     if (!dismissed) throw new Error('Failed backup run not found');
   });
 
+  /** Opens a folder in File Explorer. openPath runs files, so only ever give it a folder. */
+  const openFolder = async (folder: string, missing: string) => {
+    if (!fs.existsSync(folder)) throw new Error(missing);
+    if (!fs.statSync(folder).isDirectory()) throw new Error('There is no folder to open');
+    const error = await shell.openPath(folder);
+    if (error) throw new Error(error);
+  };
+
   // Only folders the app recorded as a run's destination, never a path from the window
   ipcMain.handle(IPC.RUN_OPEN_FOLDER, async (_event, runId: unknown) => {
     const run = runRepo.findById(UuidSchema.parse(runId));
     if (!run?.destPath) throw new Error('This run has no folder to open');
-    if (!fs.existsSync(run.destPath)) throw new Error('This folder no longer exists, or its drive is not connected');
-    // openPath runs files, so only ever give it a folder
-    if (!fs.statSync(run.destPath).isDirectory()) throw new Error('This run has no folder to open');
-    const error = await shell.openPath(run.destPath);
-    if (error) throw new Error(error);
+    await openFolder(run.destPath, 'This folder no longer exists, or its drive is not connected');
+  });
+
+  // A job's backup at one of its locations, worked out from saved settings, never a path from the window
+  ipcMain.handle(IPC.BACKUP_OPEN_FOLDER, async (_event, jobId: unknown, locationId: unknown) => {
+    const job = jobRepo.findById(UuidSchema.parse(jobId));
+    const location = locationRepo.findById(UuidSchema.parse(locationId));
+    if (!job || !location || !job.locationIds.includes(location.id)) throw new Error('Backup not found');
+    if (!fs.existsSync(location.path)) {
+      throw new Error(`${location.name} isn't available. Is its drive connected?`);
+    }
+    await openFolder(getDestinationPath(job, location), "This job hasn't backed up here yet");
   });
 
   // --- App updates ---

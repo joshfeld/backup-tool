@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { frequencyToCron, computeNextRun, getScheduleError } from '../../src/main/services/scheduler.service';
+import { frequencyToCron, computeNextRun, getScheduleError, nextIntervalRun } from '../../src/main/services/scheduler.service';
 
 describe('SchedulerService', () => {
   describe('frequencyToCron', () => {
@@ -7,12 +7,8 @@ describe('SchedulerService', () => {
       expect(frequencyToCron('manual', null)).toBeNull();
     });
 
-    it('generates correct cron for interval (every 4 hours)', () => {
-      expect(frequencyToCron('interval', { hours: 4 })).toBe('0 */4 * * *');
-    });
-
-    it('generates correct cron for interval (every 1 hour)', () => {
-      expect(frequencyToCron('interval', { hours: 1 })).toBe('0 */1 * * *');
+    it('uses no cron expression for intervals, which have their own timer', () => {
+      expect(frequencyToCron('interval', { hours: 4 })).toBeNull();
     });
 
     it('generates correct cron for daily at 02:00', () => {
@@ -65,9 +61,10 @@ describe('SchedulerService', () => {
       expect(computeNextRun('manual', null, now)).toBeNull();
     });
 
-    it('runs intervals at hours divisible by the interval, counted from midnight', () => {
-      expect(computeNextRun('interval', { hours: 4 }, now)).toBe(local(2026, 12, 7, 0));
-      expect(computeNextRun('interval', { hours: 5 }, new Date(2026, 11, 7, 1))).toBe(local(2026, 12, 7, 5));
+    it('runs an interval that many hours later, at any time of day', () => {
+      expect(computeNextRun('interval', { hours: 4 }, now)).toBe(local(2026, 12, 7, 2, 5));
+      expect(computeNextRun('interval', { hours: 5 }, new Date(2026, 11, 7, 1))).toBe(local(2026, 12, 7, 6));
+      expect(computeNextRun('interval', { hours: 0 }, now)).toBeNull();
     });
 
     it('returns the next daily time', () => {
@@ -103,8 +100,24 @@ describe('SchedulerService', () => {
       ['cron', { expression: 'every day' }, 'This is not a valid cron expression'],
       ['cron', { expression: '0 0 30 2 *' }, 'This schedule never runs'],
       ['daily', { time: '25:00' }, 'This schedule is not valid'],
+      ['interval', { hours: 5 }, null],
+      ['interval', { hours: 8760 }, null],
+      ['interval', { hours: 0 }, 'This schedule is not valid'],
+      ['interval', { hours: 1.5 }, 'This schedule is not valid'],
+      ['interval', {}, 'This schedule is not valid'],
     ] as const)('%s %j -> %s', (type, value, expected) => {
       expect(getScheduleError(type, value as any)).toBe(expected);
+    });
+  });
+
+  describe('nextIntervalRun', () => {
+    const HOUR = 3_600_000;
+    it('comes one interval after the previous run', () => {
+      expect(nextIntervalRun(0, 5 * HOUR, 5 * HOUR)).toBe(10 * HOUR);
+    });
+    it('keeps the spacing after runs missed while the computer slept', () => {
+      // Due at 5h, but the computer woke at 17h: the next is 20h, not 22h
+      expect(nextIntervalRun(5 * HOUR, 5 * HOUR, 17 * HOUR)).toBe(20 * HOUR);
     });
   });
 });

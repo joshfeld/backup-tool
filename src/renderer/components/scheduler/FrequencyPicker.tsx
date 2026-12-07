@@ -71,8 +71,8 @@ export function FrequencyPicker({
             <span className="text-sm text-gray-600">hours</span>
           </div>
           <p className="mt-1 text-xs text-gray-400">
-            Runs at midnight and every so many hours after it, starting again each midnight.
-            1, 2, 3, 4, 6, 8 or 12 hours gives even gaps; 24 or more runs once a day.
+            The first backup runs this many hours after you save, then every this many hours.
+            One that's due while the app isn't running happens when it next starts.
           </p>
         </div>
       )}

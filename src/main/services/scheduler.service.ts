@@ -5,7 +5,23 @@ import { nextCronRun } from './cron-next';
 import type { BackupJob, FrequencyType, FrequencyValue } from '../../shared/types';
 import type Database from 'better-sqlite3';
 
-type ScheduledTask = ReturnType<typeof cron.schedule>;
+/** A cron task, or the timer of an interval job */
+interface ScheduledTask {
+  destroy(): void;
+}
+
+const HOUR_MS = 60 * 60 * 1000;
+/** How often interval jobs look whether they're due */
+const INTERVAL_CHECK_MS = 30 * 1000;
+
+/**
+ * The first run of an interval after `previous` that's later than `now`: one
+ * interval on, or more if runs were missed while the computer slept.
+ */
+export function nextIntervalRun(previous: number, intervalMs: number, now: number): number {
+  const missed = Math.max(0, Math.floor((now - previous) / intervalMs));
+  return previous + (missed + 1) * intervalMs;
+}
 
 export class SchedulerService {
   private tasks = new Map<string, ScheduledTask>();
@@ -40,6 +56,11 @@ export class SchedulerService {
    */
   syncJob(job: BackupJob): void {
     this.unscheduleJob(job.id);
+
+    if (job.isActive && job.frequencyType === 'interval') {
+      this.scheduleInterval(job);
+      return;
+    }
 
     const expression = job.isActive ? frequencyToCron(job.frequencyType, job.frequencyValue) : null;
     if (!expression || !cron.validate(expression)) {
@@ -79,12 +100,50 @@ export class SchedulerService {
     return Array.from(this.tasks.keys());
   }
 
+  /**
+   * Runs a job every so many hours, evenly spaced: the first run comes that long
+   * after the schedule is saved, and each one that long after the one before.
+   */
+  private scheduleInterval(job: BackupJob): void {
+    const intervalMs = getIntervalHours(job.frequencyValue) * HOUR_MS;
+    if (!intervalMs) {
+      this.jobRepo.setNextRunAt(job.id, null);
+      return;
+    }
+
+    // Keep the stored next run when it still fits, so edits like a rename don't move it;
+    // a new, shorter or resumed schedule starts again from now
+    const now = Date.now();
+    const saved = job.nextRunAt ? Date.parse(job.nextRunAt) : NaN;
+    let next = saved > now && saved - now <= intervalMs ? saved : now + intervalMs;
+    this.jobRepo.setNextRunAt(job.id, new Date(next).toISOString());
+
+    const timer = setInterval(async () => {
+      if (Date.now() < next) return;
+      next = nextIntervalRun(next, intervalMs, Date.now());
+      this.jobRepo.setNextRunAt(job.id, new Date(next).toISOString());
+      try {
+        await this.backupService.executeJob(job.id);
+      } catch (err) {
+        console.error(`Scheduled backup failed for job ${job.id}:`, err);
+      }
+    }, INTERVAL_CHECK_MS);
+    this.tasks.set(job.id, { destroy: () => clearInterval(timer) });
+  }
+
   private recordNextRun(jobId: string, expression: string): void {
     const next = nextCronRun(expression);
     this.jobRepo.setNextRunAt(jobId, next ? next.toISOString() : null);
   }
 }
 
+/** An interval schedule's hours, or 0 if it has none that can be used. */
+export function getIntervalHours(frequencyValue: FrequencyValue | null): number {
+  const hours = frequencyValue?.hours;
+  return typeof hours === 'number' && Number.isInteger(hours) && hours >= 1 ? hours : 0;
+}
+
+/** The cron expression for a schedule; null for manual and interval schedules, which don't use one. */
 export function frequencyToCron(
   frequencyType: FrequencyType,
   frequencyValue: FrequencyValue | null
@@ -93,12 +152,8 @@ export function frequencyToCron(
 
   switch (frequencyType) {
     case 'manual':
+    case 'interval':
       return null;
-
-    case 'interval': {
-      const hours = frequencyValue?.hours ?? 4;
-      return `0 */${hours} * * *`;
-    }
 
     case 'daily': {
       const time = frequencyValue?.time ?? '02:00';
@@ -138,6 +193,11 @@ export function computeNextRun(
   frequencyValue: FrequencyValue | null,
   after: Date = new Date()
 ): string | null {
+  // An interval counts from when it's saved
+  if (frequencyType === 'interval') {
+    const hours = getIntervalHours(frequencyValue);
+    return hours ? new Date(after.getTime() + hours * HOUR_MS).toISOString() : null;
+  }
   const expression = frequencyToCron(frequencyType, frequencyValue);
   if (!expression || !cron.validate(expression)) return null;
   return nextCronRun(expression, after)?.toISOString() ?? null;
@@ -146,6 +206,7 @@ export function computeNextRun(
 /** Why a schedule can't be saved, or null if it's fine. */
 export function getScheduleError(frequencyType: FrequencyType, frequencyValue: FrequencyValue | null): string | null {
   if (frequencyType === 'manual') return null;
+  if (frequencyType === 'interval') return getIntervalHours(frequencyValue) ? null : 'This schedule is not valid';
   const expression = frequencyToCron(frequencyType, frequencyValue);
   if (!expression || !cron.validate(expression)) {
     return frequencyType === 'cron' ? 'This is not a valid cron expression' : 'This schedule is not valid';

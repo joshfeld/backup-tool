@@ -69,6 +69,16 @@ export function BackupDetail({ job, locations, onBack, onEdit, onDelete }: Backu
     fetchRunHistory(job.id);
   };
 
+  const [openBackupError, setOpenBackupError] = useState<{ locationId: string; message: string } | null>(null);
+  const openBackup = async (locationId: string) => {
+    setOpenBackupError(null);
+    try {
+      await window.electronAPI.backups.openFolder(job.id, locationId);
+    } catch (err) {
+      setOpenBackupError({ locationId, message: mainProcessErrorMessage(err) });
+    }
+  };
+
   const [openError, setOpenError] = useState<string | null>(null);
   const openFolder = async (runId: string) => {
     setOpenError(null);
@@ -184,9 +194,25 @@ export function BackupDetail({ job, locations, onBack, onEdit, onDelete }: Backu
           <div className="col-span-2">
             <dt className="text-gray-500">Backup Locations</dt>
             <dd className="mt-1 text-gray-900">
-              {targetLocations.length === 0
-                ? 'None'
-                : targetLocations.map((l) => l.name).join(', ')}
+              {targetLocations.length === 0 ? 'None' : (
+                <ul className="space-y-1">
+                  {targetLocations.map((l) => (
+                    <li key={l.id} className="flex items-center gap-3">
+                      <span>{l.name}</span>
+                      <button
+                        onClick={() => openBackup(l.id)}
+                        aria-label={`Open backup folder on ${l.name}`}
+                        className="px-2 py-0.5 text-xs border border-gray-300 rounded-md bg-white hover:bg-gray-100"
+                      >
+                        Open backup folder
+                      </button>
+                      {openBackupError?.locationId === l.id && (
+                        <span className="text-xs text-red-600">{openBackupError.message}</span>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
             </dd>
           </div>
         </dl>

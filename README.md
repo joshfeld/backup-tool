@@ -7,7 +7,8 @@ A Windows desktop app that backs up files and folders to local or network drives
 - **Backup locations**: the destination folders your backups go to, such as an external drive or a network share
 - **Backup jobs**: copy one source file or folder to one or more locations
 - **Incremental copying**: `robocopy` copies only new or changed files
-- **Scheduling**: run jobs manually, every few hours, daily, weekly, monthly, or with a custom cron expression. Jobs missed while the app was closed run when it next starts
+- **Scheduling**: run jobs manually, every few hours, daily, weekly, monthly, or with a custom cron expression. "Every N hours" runs evenly spaced, starting N hours after you save. Jobs missed while the app was closed run when it next starts
+- **Open backup folder**: open a job's backup at any of its locations in File Explorer, to check it or restore from it
 - **Live progress and run history**: file and byte counts, the full `robocopy` log, and the destination of every run
 - **Skipped folders and files**: leave out folders like `node_modules` or `.git`, and files like `*.tmp`, per job
 - **Deletion protection**: files a folder backup deletes or overwrites are kept for 30 days (adjustable per job), so mistakes and ransomware don't spread to the backup
@@ -30,7 +31,7 @@ A Windows desktop app that backs up files and folders to local or network drives
 **Deleted and replaced files are kept for 30 days by default**, so a file deleted by mistake, or changed by mistake or by ransomware, can be got back:
 
 - Before each run, the job checks what the mirror would delete or overwrite in the backup. It moves those files to `.backup-tool-removed\<date and time>` inside the job's folder, keeping their place in the folder, and then mirrors.
-- To get a file back, open the job, select a run, choose **Open folder**, then look in `.backup-tool-removed`.
+- To get a file back, open the job, choose **Open backup folder** next to the location, then look in `.backup-tool-removed`.
 - Kept files are deleted once they're older than the number of days set for the job. Change it, or turn keeping off, in the job's settings. Turning it off leaves files already kept where they are.
 - If a file can't be moved aside, the run copies nothing and fails, so nothing is lost.
 - Kept files take up space on the backup drive until they're deleted. Each run also checks the backup twice, so large folders take a little longer.
@@ -56,7 +57,6 @@ A failure clears when the next backup of that job to that location succeeds. You
 ## Known limitations
 
 - **Scheduled backups only run while the app is running**, in a window or in the tray. Turn on **Start when you sign in to Windows** in Settings to keep it running.
-- **"Every N hours" counts from midnight**: it runs at midnight and every N hours after, starting again each midnight. 1, 2, 3, 4, 6, 8 or 12 hours gives even gaps; 24 or more runs once a day.
 - **Monthly backups on the 29th, 30th or 31st** skip months that don't have that day.
 - **Windows only**, because backups use `robocopy`.
 
