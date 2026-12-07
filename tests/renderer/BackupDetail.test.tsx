@@ -27,6 +27,9 @@ beforeEach(() => {
   (window as any).electronAPI = {
     runs: {
       history: vi.fn().mockResolvedValue([]),
+      get: vi.fn().mockResolvedValue(null),
+      // Returns the unsubscribe function, like the real bridge
+      onProgress: vi.fn(() => () => {}),
     },
     backups: {
       runNow: vi.fn().mockResolvedValue(undefined),

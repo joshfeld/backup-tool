@@ -1,74 +1,102 @@
 # Backup Tool
 
-A Windows desktop application for managing local file backups with scheduling, incremental copying, and system tray integration. Built with Electron, React, and TypeScript.
+A Windows desktop app that backs up files and folders to local or network drives, on demand or on a schedule. Built with Electron, React and TypeScript, and powered by Windows `robocopy`.
 
 ## Features
 
-- **Backup Locations** — Define multiple destination directories where backups are stored
-- **Backup Jobs** — Configure jobs that copy a source file or folder to one or more backup locations
-- **Incremental Copying** — Uses Windows `robocopy /MIR` for folders and timestamp checks for files, so only changed data is transferred
-- **Flexible Scheduling** — Run backups manually, or schedule them at an interval, daily, weekly, monthly, or with a custom cron expression
-- **Real-time Progress** — Track running backups with live file/byte counters and current file info
-- **Run History** — View past backup runs with status, file counts, byte counts, and errors
-- **System Tray** — Minimize to tray so scheduled backups keep running in the background
-- **Start on Boot** — Optionally launch at Windows startup to ensure backups never miss a schedule
-- **Log Retention** — Configure how many days of backup run history to keep (1–365 days)
-- **Dashboard** — Overview of active locations, active jobs, and the next scheduled run
+- **Backup locations**: the destination folders your backups go to, such as an external drive or a network share
+- **Backup jobs**: copy one source file or folder to one or more locations
+- **Incremental copying**: `robocopy` copies only new or changed files
+- **Scheduling**: run jobs manually, every few hours, daily, weekly, monthly, or with a custom cron expression. Jobs missed while the app was closed run when it next starts
+- **Live progress and run history**: file and byte counts, the full `robocopy` log, and the destination of every run
+- **System tray**: closing the window keeps the app running in the tray, so scheduled backups still happen
 
-## Tech Stack
+## How backups work
 
-- **Electron Forge + Vite** — Build and packaging
-- **React 19** — UI framework
-- **Tailwind CSS 4 + Radix UI** — Styling and accessible components
-- **Zustand** — State management
-- **better-sqlite3** — Local SQLite database (`%APPDATA%/backup-tool/data.db`)
-- **node-cron** — Scheduling engine
-- **Zod** — Input validation on all IPC channels
+**Folder jobs mirror the source.** A folder job copies into `<location>\<job name>` and makes that folder an exact copy of the source, using `robocopy /MIR`. Files you delete from the source are deleted from the backup on the next run. It is a mirror, not a versioned history.
 
-## Prerequisites
+To keep a mirror from deleting anything it shouldn't, each folder job only ever writes into a folder it created itself:
 
-- **Windows** (required — backups use `robocopy`)
-- **Node.js** >= 18
-- **npm**
+- On its first run, a job creates its folder and marks it with a small `.backup-tool-job` file. Don't delete that file; without it the job stops backing up there until you confirm the folder again.
+- A job refuses to run into a folder that already exists and wasn't created by it. If that folder really is meant for the job, open the refused run in the job's run history and choose **Use this folder**. You'll be warned that anything else in it will be deleted on each run.
+- A job never runs into another job's folder, or into a folder that is or contains another backup location.
+- Job names must be valid, unique Windows folder names. Renaming a job starts a new folder, and the old one is left where it is.
 
-## Running Locally
+**File jobs copy a single file** into the location's top folder. They never delete anything, but they overwrite a file with the same name there.
+
+## Known limitations
+
+- **Settings aren't saved yet.** Close to tray, start on boot and log retention reset to their defaults each time the app starts.
+- **Start on boot and log retention don't work yet.** Scheduled backups only run while the app is open, and run history is kept indefinitely.
+- **Custom cron schedules** show a "next run" of 24 hours from now, rather than the real next time. The schedule itself runs correctly.
+- **Windows only**, because backups use `robocopy`.
+
+## Installing
+
+Build the installer:
 
 ```bash
-# Install dependencies
 npm install
+npm run make
+```
 
-# Start the Electron app in development mode
+Then run `out\make\squirrel.windows\x64\Backup Tool-<version> Setup.exe`. It installs for the current user without needing administrator rights, and adds Start menu and desktop shortcuts. Remove the app under **Settings > Apps**.
+
+The installer isn't code-signed, so Windows SmartScreen may warn you before running it.
+
+Your locations, jobs and run history are stored in `%APPDATA%\Backup Tool\data.db`. They are kept when you update or uninstall the app.
+
+## Development
+
+Requirements:
+
+- **Windows**
+- **Node.js 22.17** or newer
+- **npm**
+
+```bash
+npm install
 npm start
 ```
 
-## Scripts
+`npm start` uses the same data folder as the installed app, so it sees your real locations and jobs, and can run them. Don't run both at the same time.
+
+### Scripts
 
 | Command | Description |
 |---|---|
 | `npm start` | Start the app in development mode |
 | `npm test` | Run the test suite |
 | `npm run test:watch` | Run tests in watch mode |
-| `npm run package` | Package the app for distribution |
-| `npm run make` | Build distributable installers |
+| `npm run package` | Package the app without an installer, into `out\` |
+| `npm run make` | Build the Windows installer |
 
-## Project Structure
+### Tech stack
+
+- **Electron 45**, built and packaged with **Electron Forge** and **Vite**
+- **React 19**, **Tailwind CSS 4**, **Radix UI** and **Zustand** for the interface
+- **better-sqlite3** for the local database
+- **node-cron** for scheduling
+- **Zod** to validate everything the window sends to the main process
+
+### Project structure
 
 ```
 src/
 ├── main/                  # Electron main process
 │   ├── database/          # SQLite connection, migrations, repositories
-│   ├── services/          # Backup execution, robocopy wrapper, scheduler
+│   ├── services/          # Backup runs, robocopy wrapper, job folders, scheduler
 │   ├── utils/             # Path utilities
-│   ├── index.ts           # App entry point, window/tray creation
-│   └── ipc-handlers.ts    # IPC channel handlers
-├── preload/               # Context bridge (renderer ↔ main)
-├── renderer/              # React UI
+│   ├── index.ts           # App entry point, window and tray
+│   └── ipc-handlers.ts    # Handlers for requests from the window
+├── preload/               # Bridge between the window and the main process
+├── renderer/              # React interface
 │   ├── components/        # Dashboard, backups, locations, settings, layout
 │   ├── stores/            # Zustand stores
 │   └── lib/               # API helpers, constants
-└── shared/                # Types, validation schemas, IPC channel names
+└── shared/                # Types, validation, job name rules, channel names
 ```
 
 ## License
 
-MIT
+[MIT](LICENSE)

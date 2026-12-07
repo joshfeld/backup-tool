@@ -36,8 +36,11 @@ describe('Robocopy', () => {
       expect(() => validatePathForExec('C:\\test`whoami`')).toThrow('dangerous characters');
     });
 
-    it('rejects paths with dollar signs', () => {
-      expect(() => validatePathForExec('C:\\test$PATH')).toThrow('dangerous characters');
+    // Allowed on purpose: UNC paths such as \\wsl$\Ubuntu use it, and robocopy
+    // runs without a shell, so nothing expands it
+    it('allows dollar signs, as in WSL network paths', () => {
+      expect(() => validatePathForExec('\\\\wsl$\\Ubuntu\\home')).not.toThrow();
+      expect(() => validatePathForExec('C:\\test$PATH')).not.toThrow();
     });
 
     it('rejects paths with redirect operators', () => {

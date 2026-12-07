@@ -1,8 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import Database from 'better-sqlite3';
-import fs from 'fs';
-import path from 'path';
-import { runMigrationsFromSQL } from '../../src/main/database/migrations/runner';
+import { runMigrations } from '../../src/main/database/migrations/runner';
 import { LocationRepository } from '../../src/main/database/repositories/location.repo';
 
 let db: Database.Database;
@@ -11,11 +9,8 @@ let repo: LocationRepository;
 function createTestDb(): Database.Database {
   const testDb = new Database(':memory:');
   testDb.pragma('foreign_keys = ON');
-  const sql = fs.readFileSync(
-    path.join(__dirname, '../../src/main/database/migrations/001_initial.sql'),
-    'utf-8'
-  );
-  runMigrationsFromSQL(testDb, [sql]);
+  // The app's real migrations, so the schema matches what the code expects
+  runMigrations(testDb);
   return testDb;
 }
 
